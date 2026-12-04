@@ -84,9 +84,9 @@ def page_type_of(url: str) -> str:
     path = urlparse(url).path.rstrip("/")
     if path in ("", "/"):
         return "home"
-    if "/products/" in path + "/":
+    if "/products/" in path + "/" or "/product/" in path + "/":
         return "product"
-    if "/collections/" in path + "/" and "/products/" not in path:
+    if ("/collections/" in path + "/" and "/products/" not in path) or "/category/" in path + "/" or "/product-category/" in path + "/":
         return "collection"
     return "other"
 
@@ -204,6 +204,10 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
             f.has_breadcrumbs = True
         if "FAQPage" in types or "QAPage" in types:
             f.has_faq = True
+
+    # Non-Shopify stores: a page with Product data or og:type=product is a product page.
+    if f.page_type == "other" and (f.products or f.og.get("og:type", "").lower() == "product"):
+        f.page_type = "product"
 
     # Prices shown on the page (elements whose class or itemprop mentions price)
     for el in soup.find_all(attrs={"class": re.compile("price", re.I)}) + soup.find_all(attrs={"itemprop": "price"}):

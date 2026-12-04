@@ -1,5 +1,5 @@
 {
- "rule_version": "2026.12.1",
+ "rule_version": "2026.12.2",
  "rules": [
   {
    "id": "AIR-01",
@@ -49,6 +49,13 @@
    "severity": "tip",
    "check": "merchant center",
    "needs": "owner input"
+  },
+  {
+   "id": "AIR-09",
+   "category": "AI readiness",
+   "severity": "warning",
+   "check": "nosnippet",
+   "needs": "page html"
   },
   {
    "id": "CNT-01",
@@ -426,6 +433,13 @@
    "category": "Technical",
    "severity": "tip",
    "check": "favicon",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-07",
+   "category": "Technical",
+   "severity": "critical",
+   "check": "not https",
    "needs": "page html"
   }
  ]

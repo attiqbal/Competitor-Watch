@@ -170,6 +170,8 @@ CASES = {
     "AIR-01": facts_case("product", robots_blocked_ai_search=["OAI-SearchBot"]),
     "AIR-02": lambda: _no_price_page(),
     "AIR-03": html_case("product", FAQ, ""),
+    "AIR-09": html_case("product", "<head>", '<head><meta name="robots" content="max-snippet:0">'),
+    "TEC-07": facts_case("product", final_url="http://acme.co.uk/products/lavender-candle"),
     "AIR-04": facts_case("home", has_llms_txt=False),
     "AIR-05": html_case("home", '"sameAs": ["https://instagram.com/acme"]', '"url": "https://acme.co.uk"'),
     "AIR-06": facts_case("home", ai_shelf_topics=["soy candles"]),
@@ -195,7 +197,7 @@ def test_rule_fires(rule_id):
 def test_every_rule_has_a_case():
     single_page = {r for r, _ in rules.RULES}
     assert single_page - {c.split('/')[0] for c in CASES} == set()
-    assert len(rules.IMPLEMENTED) == 61
+    assert len(rules.IMPLEMENTED) == 63
 
 
 def test_duplicate_titles_across_pages():
@@ -244,7 +246,14 @@ def test_audit_site_on_local_shop(shop):
     assert 0 <= out["score"] <= 100 and out["grade"] in ("Good", "Needs work", "Poor")
     assert set(out["category_scores"]) == set(rules.CATEGORIES.values())
     assert any(f["rule"] == "TEC-01" for f in out["findings"])  # fake shop has no viewport tag
-    assert out["rules_checked"] == 61
+    assert out["rules_checked"] == 63
+
+
+def test_non_shopify_page_types():
+    assert F.page_type_of("https://x.com/product/blue-mug") == "product"
+    assert F.page_type_of("https://x.com/product-category/mugs/") == "collection"
+    f = F.extract("https://x.com/shop/blue-mug", "https://x.com/shop/blue-mug", 200, GOOD_PRODUCT, {})
+    assert f.page_type == "product"
 
 
 def test_hidden_cookie_banner_h1_ignored():

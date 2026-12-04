@@ -14,7 +14,8 @@ from urllib.parse import urlparse
 
 from app.seo.facts import PageFacts, has_filter_params
 
-RULE_VERSION = "2026.12.1"
+RULE_VERSION = "2026.12.2"
+# AIR-08 (AI crawlers see only part of the text) is extension-only: it needs the rendered page.
 
 CRITICAL, WARNING, TIP, INFO = "critical", "warning", "tip", "info"
 CATEGORIES = {
@@ -738,6 +739,16 @@ def vitals_meh(f: PageFacts):
     return []
 
 
+@rule("TEC-07")
+def not_https(f: PageFacts):
+    if urlparse(f.final_url).scheme != "https":
+        return F("TEC-07", CRITICAL, "Page isn't secure (no HTTPS)",
+                 "Browsers mark the page 'Not secure' and Google prefers secure pages.",
+                 "Serve the site over HTTPS and redirect http:// to https://.",
+                 "Online Store > Domains: make sure SSL is active (Shopify provides it free).")
+    return []
+
+
 @rule("TEC-04")
 def heavy(f: PageFacts):
     if f.html_bytes > 1_000_000 or f.blocking_head_resources > 50:
@@ -813,6 +824,17 @@ def org_sameas(f: PageFacts):
                  "Organization data with sameAs links helps Google and AI tools recognise your brand.",
                  "Add Organization JSON-LD with sameAs links to your social profiles.",
                  "Add your social links in Theme settings > Social media; many themes then output them.")
+    return []
+
+
+@rule("AIR-09")
+def nosnippet(f: PageFacts):
+    directives = f.meta_robots + "," + f.x_robots_tag
+    if "nosnippet" in directives or re.search(r"max-snippet\s*:\s*0\b", directives):
+        return F("AIR-09", WARNING, "Page forbids quoting (nosnippet)",
+                 "Google and AI answers can't quote text from this page, so it rarely gets cited.",
+                 "Remove nosnippet / max-snippet:0 from the robots tag unless you need it.",
+                 "Check theme.liquid and SEO apps for a robots meta tag with nosnippet.")
     return []
 
 
@@ -893,6 +915,7 @@ DEFAULT_SEVERITY = {
     "ECO-12": "tip", "SOC-01": "warning", "SOC-02": "tip", "SOC-03": "tip", "TEC-01": "critical", "TEC-02": "warning",
     "TEC-03": "tip", "TEC-04": "tip", "TEC-05": "warning", "TEC-06": "tip", "AIR-01": "critical/info", "AIR-02": "warning",
     "AIR-03": "tip", "AIR-04": "tip", "AIR-05": "tip", "AIR-06": "tip", "AIR-07": "tip",
+    "AIR-09": "warning", "TEC-07": "critical",
 }
 # What each rule needs beyond the page HTML.
 NEEDS = {
