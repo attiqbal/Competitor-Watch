@@ -135,7 +135,7 @@ class Site:
         if self._sitemap is None:
             urls: list[str] = []
             try:
-                self.robots  # reads Sitemap: lines from robots.txt
+                _ = self.robots  # reads Sitemap: lines from robots.txt
                 todo = list(dict.fromkeys(self.robots_sitemaps + [self.base + "/sitemap.xml"]))
                 seen = set()
                 while todo and len(urls) < 5000 and len(seen) < 25:

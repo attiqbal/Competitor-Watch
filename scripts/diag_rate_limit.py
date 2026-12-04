@@ -1,5 +1,7 @@
 """Compare how teamsupply.uk answers different HTTP clients for one product page."""
-import subprocess, sys, time
+import subprocess
+import sys
+import time
 sys.path.insert(0, ".")
 import httpx
 from app import config
