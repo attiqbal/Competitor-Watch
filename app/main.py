@@ -44,6 +44,9 @@ app.add_middleware(
     https_only=config.APP_URL.startswith("https"),
     max_age=60 * 60 * 24 * 30,
 )
+from app.seo.api import router as seo_router  # noqa: E402
+
+app.include_router(seo_router)
 app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
 
