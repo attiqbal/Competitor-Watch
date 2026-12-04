@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Your account · {{ app_name }}{% endblock %}
+{% block content %}
+<section class="report-head">
+  <h1>Your account</h1>
+  <p class="muted">Signed in as {{ user.email }}</p>
+</section>
+
+<section class="card">
+  <h2>Plan: {{ plan.name }}</h2>
+  {% if user.subscription_status == 'trialing' %}<p class="note">You're on a free trial until {{ (user.current_period_end or '')[:10] }}.</p>{% endif %}
+  {% if user.subscription_status == 'past_due' %}<p class="note">Your last payment didn't go through. Please update your card to keep your plan.</p>{% endif %}
+  <table>
+    <tr><th>Competitors watched</th><td>{{ competitors_used }} of {{ plan.competitors }}</td></tr>
+    <tr><th>Store reports this month</th><td>{{ reports_used }} of {{ plan.reports_per_month }}</td></tr>
+    <tr><th>Competitor checks</th><td>{{ 'Every day' if plan.daily_checks else 'Once a week' }}</td></tr>
+    <tr><th>Digest email</th><td>{{ plan.digest|title }}</td></tr>
+    <tr><th>Google rankings tracked</th><td>{{ plan.keyword_tracking or 'Not included' }}{% if plan.keyword_tracking %} keywords per competitor{% endif %}</td></tr>
+    {% if user.current_period_end and user.subscription_status != 'trialing' %}<tr><th>Renews</th><td>{{ user.current_period_end[:10] }}</td></tr>{% endif %}
+  </table>
+  <div class="row">
+    <a class="button" href="/pricing">{{ 'Change plan' if plan.paid else 'Upgrade' }}</a>
+    {% if user.stripe_customer_id and billing_on %}
+    <form method="post" action="/billing/portal"><button class="secondary">Manage billing and invoices</button></form>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Security and your data</h2>
+  <div class="row">
+    <form method="post" action="/account/sign-out-everywhere"><button class="secondary">Sign out on all devices</button></form>
+    <a class="button secondary" href="/account/export">Download my data</a>
+  </div>
+  <details>
+    <summary>Delete my account</summary>
+    <p>This deletes your competitors, history, digests and reports, and cancels your subscription. It can't be undone.</p>
+    <form method="post" action="/account/delete" class="stack">
+      <input name="confirm" placeholder="Type {{ user.email }} to confirm" autocomplete="off" required>
+      <button class="danger">Delete my account</button>
+    </form>
+  </details>
+</section>
+{% endblock %}

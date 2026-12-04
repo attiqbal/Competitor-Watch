@@ -11,8 +11,11 @@
   <header class="top">
     <a class="brand" href="/">{{ app_name }}</a>
     <nav>
+      <a href="/pricing">Pricing</a>
       {% if user %}
         <a href="/dashboard">Dashboard</a>
+        <a href="/account">Account</a>
+        {% if is_admin %}<a href="/admin">Admin</a>{% endif %}
         <a href="/logout">Sign out</a>
       {% else %}
         <a href="/login">Sign in</a>

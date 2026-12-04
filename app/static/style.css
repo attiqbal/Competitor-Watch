@@ -49,3 +49,13 @@ ul.changes{list-style:none;padding:0}ul.changes li{padding:7px 0;border-bottom:1
 .spinner{width:42px;height:42px;border:4px solid #dbeafe;border-top-color:#2563eb;border-radius:50%;margin:10px auto 16px;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(max-width:600px){h1{font-size:24px}main{padding:14px}}
+
+/* plans, account, admin */
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin:16px 0}
+.plan{display:flex;flex-direction:column;margin:0}
+.plan.featured{outline:2px solid #2f6f4f}
+.plan .price{font-size:1.8rem;font-weight:700;margin:.2em 0}
+.plan form{margin-top:auto}
+.small{font-size:.85rem}
+button.danger{background:#b3261e}
+pre{white-space:pre-wrap;font-size:.75rem;max-width:60ch}

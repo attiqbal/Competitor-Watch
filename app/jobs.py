@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from app import ai, config, crawler, db, diff, emailer, seo
+from app import ai, analysis, backup, config, crawler, db, diff, emailer, plans, seo, tasks
 
 log = logging.getLogger(__name__)
 
@@ -31,9 +31,11 @@ def check_competitor(competitor_id: int, with_keywords: bool = False) -> int:
     comp = db.get_competitor(competitor_id)
     if comp is None:
         return 0
+    plan = plans.for_user(db.get_user(comp["user_id"]))
+    with_keywords = with_keywords and plan.keyword_tracking > 0
     old_pages = db.get_pages(competitor_id)
     try:
-        new_pages = crawler.crawl_competitor(comp["url"], previous=old_pages)
+        new_pages = crawler.crawl_competitor(comp["url"], previous=old_pages, limit=plan.pages_per_competitor)
     except Exception as exc:  # noqa: BLE001
         log.info("Check failed for %s: %s", comp["url"], exc)
         db.mark_checked(competitor_id, str(exc))
@@ -43,7 +45,7 @@ def check_competitor(competitor_id: int, with_keywords: bool = False) -> int:
 
     if with_keywords and seo.enabled():
         try:
-            new_kw = seo.ranked_keywords(crawler.domain_of(comp["url"]), limit=200)
+            new_kw = seo.ranked_keywords(crawler.domain_of(comp["url"]), limit=plan.keyword_tracking)
             changes += seo.keyword_changes(db.latest_keywords(competitor_id), new_kw)
             db.save_keywords(competitor_id, new_kw)
         except Exception as exc:  # noqa: BLE001
@@ -58,9 +60,31 @@ def check_competitor(competitor_id: int, with_keywords: bool = False) -> int:
     return len(changes)
 
 
-def check_all(with_keywords: bool = False) -> None:
+def queue_check(competitor_id: int, with_keywords: bool = False, priority: int = 0) -> int | None:
+    """Ask a background worker to check one competitor. Skipped if one is already queued."""
+    return tasks.enqueue(
+        "check_competitor",
+        {"competitor_id": competitor_id, "with_keywords": with_keywords},
+        dedupe_key=f"check:{competitor_id}",
+        priority=priority,
+    )
+
+
+def _owners_plans() -> dict[int, plans.Plan]:
+    return {u["id"]: plans.for_user(u) for u in db.all_users()}
+
+
+def check_all(with_keywords: bool = False, daily: bool = False) -> int:
+    """Queue a check of every competitor. With daily=True, only plans that include daily checks."""
+    owner_plan = _owners_plans()
+    count = 0
     for comp in db.list_competitors():
-        check_competitor(comp["id"], with_keywords=with_keywords)
+        plan = owner_plan.get(comp["user_id"], plans.PLANS["free"])
+        if daily and not plan.daily_checks:
+            continue
+        if queue_check(comp["id"], with_keywords=with_keywords):
+            count += 1
+    return count
 
 
 def build_digest(user) -> tuple[str, str, list[int]] | None:
@@ -104,23 +128,75 @@ def send_digest(user) -> int | None:
     return db.save_digest(user["id"], subject, html, ids, emailed)
 
 
+def digest_due(user, today: datetime | None = None) -> bool:
+    """Weekly plans get every digest; Free gets the first one of each month."""
+    if not user["digest_enabled"]:
+        return False
+    if plans.for_user(user).digest == "weekly":
+        return True
+    return (today or datetime.now(timezone.utc)).day <= 7
+
+
+def daily() -> None:
+    """Daily: check competitors on plans with daily checks."""
+    log.info("Daily check queued for %d competitors", check_all(daily=True))
+
+
+def weekly_refresh() -> None:
+    """The night before digests: check every competitor, with Google rankings."""
+    log.info("Weekly refresh queued for %d competitors", check_all(with_keywords=True))
+
+
 def weekly() -> None:
-    """Fresh check with keyword rankings, then one digest per user."""
-    check_all(with_keywords=True)
+    """Digest morning: one digest job per user who is due one."""
     for user in db.all_users():
-        try:
-            send_digest(user)
-        except Exception:  # noqa: BLE001
-            log.exception("Digest failed for user %s", user["id"])
+        if digest_due(user):
+            tasks.enqueue("send_digest", {"user_id": user["id"]}, dedupe_key=f"digest:{user['id']}")
+
+
+def maintenance() -> None:
+    """Nightly housekeeping: database backup, old job records, stuck jobs."""
+    backup.run()
+    tasks.prune(days=30)
+    tasks.requeue_stale()
+
+
+# ---------- background job handlers ----------
+
+
+@tasks.handler("check_competitor")
+def _job_check(payload: dict) -> None:
+    check_competitor(int(payload["competitor_id"]), with_keywords=bool(payload.get("with_keywords")))
+
+
+@tasks.handler("send_digest")
+def _job_digest(payload: dict) -> None:
+    user = db.get_user(int(payload["user_id"]))
+    if user is not None:
+        send_digest(user)
+
+
+@tasks.handler("analysis")
+def _job_analysis(payload: dict) -> None:
+    analysis.run(payload["token"], payload["url"], payload.get("manual") or [])
 
 
 def start_scheduler():
     from apscheduler.schedulers.background import BackgroundScheduler
     from apscheduler.triggers.cron import CronTrigger
 
+    # The scheduler only queues work; the job workers (app/tasks.py) do it, with retries.
     sched = BackgroundScheduler(timezone=config.TIMEZONE)
-    sched.add_job(check_all, CronTrigger(hour=config.CHECK_HOUR, minute=0), id="daily_check", max_instances=1, coalesce=True)
-    sched.add_job(weekly, CronTrigger(day_of_week=config.DIGEST_DAY, hour=config.DIGEST_HOUR, minute=0), id="weekly_digest", max_instances=1, coalesce=True)
+    days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    eve = days[(days.index(config.DIGEST_DAY) - 1) % 7] if config.DIGEST_DAY in days else "sun"
+    opts = {"max_instances": 1, "coalesce": True, "misfire_grace_time": 3600}
+    sched.add_job(daily, CronTrigger(hour=config.CHECK_HOUR, minute=0), id="daily_check", **opts)
+    sched.add_job(weekly_refresh, CronTrigger(day_of_week=eve, hour=config.WEEKLY_CHECK_HOUR, minute=0), id="weekly_refresh", **opts)
+    sched.add_job(weekly, CronTrigger(day_of_week=config.DIGEST_DAY, hour=config.DIGEST_HOUR, minute=0), id="weekly_digest", **opts)
+    sched.add_job(maintenance, CronTrigger(hour=config.MAINTENANCE_HOUR, minute=30), id="maintenance", **opts)
     sched.start()
-    log.info("Scheduler started: daily check %02d:00, digest %s %02d:00 (%s)", config.CHECK_HOUR, config.DIGEST_DAY, config.DIGEST_HOUR, config.TIMEZONE)
+    log.info(
+        "Scheduler started: daily check %02d:00, weekly refresh %s %02d:00, digest %s %02d:00 (%s)",
+        config.CHECK_HOUR, eve, config.WEEKLY_CHECK_HOUR, config.DIGEST_DAY, config.DIGEST_HOUR, config.TIMEZONE,
+    )
     return sched

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Plans and prices · {{ app_name }}{% endblock %}
+{% block content %}
+<section class="report-head">
+  <h1>Plans and prices</h1>
+  <p class="lead">Start free. Every paid plan can be cancelled any time from your account page.</p>
+  {% if trial_available %}<p class="note">Try {{ trial_plan|title }} free for {{ trial_days }} days. We ask for a card, and you won't be charged if you cancel before the trial ends.</p>{% endif %}
+  {% if not billing_on %}<p class="note">Payments aren't switched on for this server yet.</p>{% endif %}
+</section>
+
+<div class="plans">
+{% for p in plans %}
+  <section class="card plan{% if p.key == trial_plan %} featured{% endif %}">
+    <h2>{{ p.name }}</h2>
+    <p class="price">{% if p.paid %}£{{ p.monthly_gbp }}<span class="muted">/month</span>{% else %}£0{% endif %}</p>
+    {% if p.yearly_gbp %}<p class="muted small">or £{{ p.yearly_gbp }} a year (2 months free)</p>{% else %}<p class="muted small">&nbsp;</p>{% endif %}
+    <p>{{ p.blurb }}</p>
+    <ul class="advice">{% for f in p.features %}<li>{{ f }}</li>{% endfor %}</ul>
+    {% if current == p.key %}
+      <p><b>Your current plan</b></p>
+    {% elif not p.paid %}
+      {% if not user %}<p><a class="button secondary" href="/">Start free</a></p>{% endif %}
+    {% elif has_subscription %}
+      <form method="post" action="/billing/portal"><button class="secondary">Switch to {{ p.name }}</button></form>
+    {% else %}
+      <form method="post" action="/billing/checkout" class="stack">
+        <input type="hidden" name="plan" value="{{ p.key }}">
+        {% if p.yearly_gbp %}
+        <label class="check"><input type="radio" name="interval" value="month" checked> Monthly</label>
+        <label class="check"><input type="radio" name="interval" value="year"> Yearly</label>
+        {% endif %}
+        <button>{% if p.key == trial_plan and trial_available %}Start {{ trial_days }}-day free trial{% else %}Choose {{ p.name }}{% endif %}</button>
+      </form>
+    {% endif %}
+  </section>
+{% endfor %}
+</div>
+<p class="muted small">Prices include VAT. Search figures are estimates from DataForSEO.</p>
+{% endblock %}
