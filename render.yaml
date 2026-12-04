@@ -21,6 +21,8 @@ services:
         sync: false          # e.g. Competitor Watch <digest@yourdomain.co.uk>
       - key: ANTHROPIC_API_KEY
         sync: false
+      - key: PAGESPEED_API_KEY
+        sync: false
       - key: DATAFORSEO_LOGIN
         sync: false
       - key: DATAFORSEO_PASSWORD

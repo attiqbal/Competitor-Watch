@@ -48,6 +48,7 @@ class PageFacts:
     h1s: list[str] = field(default_factory=list)
     word_count: int = 0
     main_text: str = ""
+    paragraph_words: int = 0             # words inside <p> tags in the main content (intro/description copy)
     script_count: int = 0
     blocking_head_resources: int = 0
     mixed_content: list[str] = field(default_factory=list)
@@ -107,6 +108,25 @@ def _iter_json_ld(soup: BeautifulSoup):
                 yield item
                 if "@graph" in item:
                     stack.append(item["@graph"])
+
+
+_HIDDEN_CLASS = re.compile(r"(^|[-_ ])(modal|drawer|popup|cookie|mega-?menu|dropdown)([-_ ]|$)", re.I)
+
+
+def _context(el) -> tuple[bool, bool]:
+    """(hidden, in_chrome): hidden = inside something not shown by default (dialogs, drawers, menus);
+    in_chrome = inside header/nav/footer rather than the main content."""
+    hidden = chrome = False
+    for parent in [el] + list(el.parents):
+        if not getattr(parent, "attrs", None):
+            continue
+        if parent.name in ("header", "nav", "footer"):
+            chrome = True
+        if (parent.has_attr("hidden") or parent.get("aria-hidden") == "true" or parent.get("role") == "dialog"
+                or parent.name in ("dialog", "details") or "display:none" in (parent.get("style") or "").replace(" ", "")
+                or _HIDDEN_CLASS.search(" ".join(parent.get("class") or []))):
+            hidden = True
+    return hidden, chrome
 
 
 def _types(item: dict) -> list[str]:
@@ -199,6 +219,7 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
                 pass
 
     for i, img in enumerate(soup.find_all("img")):
+        hidden, chrome = _context(img)
         def _num(v):
             try:
                 return int(str(v).replace("px", ""))
@@ -212,18 +233,22 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
             "loading": (img.get("loading") or "").lower(),
             "role": (img.get("role") or "").lower(),
             "index": i,
+            "in_main": not hidden and not chrome,
         })
 
     for s in soup(["script", "style", "noscript", "template", "svg"]):
         s.decompose()
     for h in soup.find_all(re.compile("^h[1-6]$")):
+        if _context(h)[0]:
+            continue  # headings in cookie banners, menus and drawers aren't part of the page outline
         text = " ".join(h.get_text(" ", strip=True).split())
         f.headings.append((int(h.name[1]), text))
-    f.h1s = [t for lvl, t in f.headings if lvl == 1 and t]
+    f.h1s = list(dict.fromkeys(t for lvl, t in f.headings if lvl == 1 and t))  # same text twice (mobile/desktop) counts once
 
     main = soup.find("main") or soup.find(attrs={"role": "main"}) or soup.body or soup
     f.main_text = " ".join(main.get_text(" ", strip=True).split())
     f.word_count = len(f.main_text.split())
+    f.paragraph_words = sum(len(p.get_text(" ", strip=True).split()) for p in main.find_all("p"))
     low = f.main_text.lower()
     if not f.has_faq and ("frequently asked" in low or re.search(r"\bfaqs?\b", low)):
         f.has_faq = True

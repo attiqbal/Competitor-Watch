@@ -180,7 +180,8 @@ def hreflang(f: PageFacts):
     if not f.hreflangs:
         return []
     bad = [code for code, _ in f.hreflangs if not LANG_RE.match(code)]
-    self_ref = any(_path(href) == _path(f.final_url) and urlparse(href).netloc == urlparse(f.final_url).netloc for _, href in f.hreflangs)
+    me = {(_path(u), urlparse(u).netloc) for u in [f.final_url] + f.canonicals[:1]}
+    self_ref = any((_path(href), urlparse(href).netloc) in me for _, href in f.hreflangs)
     problems = []
     if bad:
         problems.append(f"invalid language codes: {', '.join(bad[:5])}")
@@ -326,7 +327,7 @@ def thin(f: PageFacts):
                      "Short descriptions give Google and shoppers little reason to choose this product.",
                      "Write at least 100 words: what it is, who it's for, materials, sizes, care, delivery.",
                      "Edit the product > Description.")
-    if f.page_type == "collection" and f.word_count < 120:
+    if f.page_type == "collection" and f.paragraph_words < 30:
         return F("CNT-09", WARNING, "Collection page has little or no intro text",
                  "Collection pages rank better with a short introduction about the range.",
                  "Add 50–150 words above or below the products.",
@@ -385,7 +386,7 @@ _FILENAME_ALT = re.compile(r"^(img|dsc|image|photo|untitled)?[_\- ]?\d+(\.(jpe?g
 def main_image_alt(f: PageFacts):
     if f.page_type != "product":
         return []
-    big = [i for i in f.images if (i["width"] or 0) >= 300 or "products/" in i["src"] or "/files/" in i["src"]]
+    big = [i for i in f.images if i.get("in_main", True) and ((i["width"] or 0) >= 300 or "products/" in i["src"] or "/files/" in i["src"])]
     if not big:
         return []
     alt = big[0]["alt"]
@@ -410,7 +411,8 @@ def no_dimensions(f: PageFacts):
 
 @rule("IMG-05")
 def lazy_hero(f: PageFacts):
-    first = [i for i in f.images[:2] if (i["width"] or 0) >= 300 or i["index"] == 0]
+    main_imgs = [i for i in f.images if i.get("in_main", True)]
+    first = [i for i in main_imgs[:2] if (i["width"] or 0) >= 300 or i is main_imgs[0]]
     if first and first[0]["loading"] == "lazy" and f.page_type in ("home", "product"):
         return F("IMG-05", WARNING, "Main image is lazy-loaded",
                  "The first big image loads late, which slows Largest Contentful Paint.",
@@ -644,7 +646,7 @@ def json_ld_errors(f: PageFacts):
 def buying_details(f: PageFacts):
     if f.page_type != "product":
         return []
-    text = (" ".join(str(p.get("description") or "") for p in f.products) + " " + f.main_text).lower()
+    text = (" ".join(str(p.get("description") or "") for p in f.products) or f.main_text).lower()
     found = [w for w in ("size", "material", "dimension", "weight", "care", "ingredient", "made from", "fit", "cm", "mm") if w in text]
     if len(found) < 2:
         return F("ECO-11", TIP, "Few buying details", "Shoppers (and AI assistants) look for size, materials, dimensions and care.",
