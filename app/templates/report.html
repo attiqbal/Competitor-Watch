@@ -307,8 +307,9 @@
     </ul>
     {% if a.checks|length > 12 %}<p class="muted small" style="margin:10px 0 0">+ {{ a.checks|length - 12 }} smaller items. Watch your competitors to see the full list in your dashboard.</p>{% endif %}
     {% endif %}
-    {% if a.partial and a.missing_types %}<p class="small" style="margin:10px 0 0"><span class="badge warn">Partial score</span> We couldn't read any of your {{ a.missing_types|map("replace", "collection", "collection page")|map("replace", "product", "product page")|join(" or ") }}s, so checks for {{ "them" }} (for example Product data for Google Shopping) aren't in this score. Run the report again later, or ask your host or Cloudflare settings to allow our crawler.</p>{% endif %}
+    {% if a.partial and a.missing_types %}<p class="small" style="margin:10px 0 0"><span class="badge warn">Partial score</span> We couldn't read any of your {{ a.missing_types|map("replace", "collection", "collection page")|map("replace", "product", "product page")|join(" or ") }}s, so checks for {{ "them" }} (for example Product data for Google Shopping) aren't in this score. Run the report again later. If it is your Shopify store, you can let our crawler in with a crawler-access signature (<a href="/account#crawler">how</a>).</p>{% endif %}
     {% if a.unchecked %}<p class="muted small" style="margin:10px 0 0">Couldn't check {{ a.unchecked|length }} page{{ "s" if a.unchecked|length != 1 }} because your server refused our requests even after waiting and retrying (for example {{ a.unchecked[0].url }}, HTTP {{ a.unchecked[0].status }}). {{ "It is" if a.unchecked|length == 1 else "They are" }} left out of the score.</p>{% endif %}
+    {% if a.borrowed %}<p class="muted small" style="margin:10px 0 0"><span class="badge">Via DataForSEO</span> {{ a.borrowed|length }} page{{ "s" if a.borrowed|length != 1 }} (for example {{ a.borrowed[0].url }}) refused our crawler, so DataForSEO's crawler read {{ "it" if a.borrowed|length == 1 else "them" }} for us. {{ "Its" if a.borrowed|length == 1 else "Their" }} checks are in the score, except checks on HTTP response headers.</p>{% endif %}
   </section>
   {% endif %}
 

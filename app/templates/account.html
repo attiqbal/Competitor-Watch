@@ -8,6 +8,7 @@
     <nav class="settings-nav" aria-label="Account sections">
       <a href="#plan" class="on">Plan &amp; billing</a>
       <a href="#store">Your shop</a>
+      <a href="#crawler">Crawler access</a>
       <a href="#emails">Emails</a>
       <a href="#security">Security &amp; data</a>
     </nav>
@@ -57,6 +58,26 @@
           <div class="row" style="margin-top:6px"><button class="btn" type="submit">Save changes</button></div>
         </section>
       </form>
+
+      <section class="card" id="crawler">
+        <div class="card-head"><div><h2>Let our crawler read your Shopify store</h2>
+          <p>Shopify slows down bots it doesn't recognise, so we sometimes can't read your product pages. You can allow us in: in Shopify admin go to <b>Online Store &gt; Preferences &gt; Crawler access</b>, click <b>Create signature</b>, pick your domain, then paste the two values here. We only use it for your own reports, and only on that domain. It lasts up to 3 months; you can delete it here or in Shopify at any time.</p></div></div>
+        {% if crawler_signatures %}
+        <ul class="list-plain">
+          {% for s in crawler_signatures %}
+          <li>{{ icon("check", 16) }}<span class="grow">{{ s.host }}{% if s.expires %} <small class="muted">{{ "expired" if s.expired else "valid until" }} {{ s.expires }}</small>{% endif %}</span>
+            <form method="post" action="/account/crawler-access/delete"><input type="hidden" name="host" value="{{ s.host }}"><button class="btn btn-ghost">{{ icon("trash", 16) }} Remove</button></form></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        <form method="post" action="/account/crawler-access" data-loading>
+          <label class="field">Shop domain<span class="hint">Exactly as chosen in Shopify, for example www.yourstore.co.uk</span>
+            <input name="domain" placeholder="www.yourstore.co.uk" inputmode="url" required></label>
+          <label class="field">Signature-Input<input name="signature_input" autocomplete="off" required></label>
+          <label class="field">Signature<input name="signature" autocomplete="off" required></label>
+          <div class="row"><button class="btn" type="submit">Save signature</button></div>
+        </form>
+      </section>
 
       <section class="card" id="security">
         <div class="card-head"><div><h2>Security and your data</h2></div></div>

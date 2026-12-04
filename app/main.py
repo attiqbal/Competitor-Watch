@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import account, admin, billing, config, crawler, db, demo, emailer, jobs, observability, plans, report_view, security, seo, tasks
+from app import account, admin, billing, config, crawl_access, crawler, db, demo, emailer, fetch, jobs, observability, plans, report_view, security, seo, tasks
 from app.seo import api as seo_api
 from app.web import current_user, flash, message, render, require_user, templates
 
@@ -55,6 +55,7 @@ security.install(app)
 app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 app.include_router(billing.router)
 app.include_router(account.router)
+app.include_router(crawl_access.router)
 app.include_router(admin.router)
 app.include_router(seo_api.router)
 
@@ -427,10 +428,25 @@ def bot(request: Request):
     return message(
         request,
         "About our crawler",
-        "CompetitorWatchBot reads public store pages (home page, sitemap and product pages) about once a day, "
-        "waits between requests and follows robots.txt. To opt out, disallow CompetitorWatchBot in your robots.txt.",
+        "CompetitorWatchBot reads public store pages (home page, sitemap and product pages) about once a day. "
+        "It names itself in every request and never pretends to be a browser, follows robots.txt, reads one page "
+        "at a time per site, waits between requests and slows down further when a site answers 429 or 503. "
+        "If a store still refuses it, we may ask DataForSEO's crawler (RSiteAuditor) for that page instead, and say so "
+        "in the report. To opt out of both, disallow CompetitorWatchBot and RSiteAuditor in your robots.txt.",
         icon_name="bot",
     )
+
+
+@app.get("/.well-known/http-message-signatures-directory")
+def bot_key_directory(request: Request):
+    """Public key for our Web Bot Auth signatures (IETF draft-meunier-http-message-signatures-directory),
+    so sites (Shopify, Cloudflare) can check that signed requests really come from CompetitorWatchBot."""
+    key = fetch.bot_key()
+    if key is None:
+        return JSONResponse({"error": "Request signing is not set up"}, status_code=404)
+    headers = key.sign_headers(request.url.netloc, None, tag="http-message-signatures-directory", ttl=300)
+    return JSONResponse({"keys": [key.jwk]}, headers=headers,
+                        media_type="application/http-message-signatures-directory+json")
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])

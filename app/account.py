@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from app import billing, db, plans
+from app import billing, crawl_access, db, plans
 from app.web import message, render, require_user
 
 log = logging.getLogger(__name__)
@@ -61,8 +61,10 @@ def export_data(user_id: int) -> dict:
         changes = [dict(r) for r in conn.execute(f"SELECT * FROM changes WHERE competitor_id IN ({marks})", ids)]
         digests = [dict(r) for r in conn.execute("SELECT id, created_at, subject, change_count, emailed FROM digests WHERE user_id = ?", (user_id,))]
         reports = [dict(r) for r in conn.execute("SELECT token, url, status, created_at FROM reports WHERE user_id = ?", (user_id,))]
+        # the signatures themselves are access keys to the shop, so the export lists only where and until when
+        sigs = [dict(r) for r in conn.execute("SELECT host, expires_at, created_at FROM crawl_signatures WHERE user_id = ?", (user_id,))]
     return {"exported_at": db.now(), "account": user, "competitors": comps, "changes": changes,
-            "digests": digests, "reports": reports}
+            "digests": digests, "reports": reports, "crawler_signatures": sigs}
 
 
 def delete_user(user_id: int) -> None:
@@ -99,6 +101,7 @@ def account_page(request: Request):
         competitors_used=len(db.list_competitors(user["id"])),
         reports_used=reports_this_month(user["id"], None),
         billing_on=billing.enabled(),
+        crawler_signatures=crawl_access.listing(user["id"]),
     )
 
 

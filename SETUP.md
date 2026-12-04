@@ -101,6 +101,30 @@ All limits live in `app/plans.py`. To give someone a paid plan for free, set
 4. `DATAFORSEO_DAILY_BUDGET_USD` (default 5) stops paid calls for the day once that much is spent.
    `/admin` shows the last 30 days of spend by endpoint.
 
+## Step 5a: Stores that refuse the crawler (Shopify)
+
+Since May 2026 Shopify gives bots that don't sign their requests its strictest rate limits, so product
+pages often answer `429` to our crawler even when we go slowly. (Measured 4 Dec 2026 on teamsupply.uk and
+wavesstudios.com: product pages refused our crawler on the first request, while the home page and
+sitemap were fine.) The app handles it in this order:
+
+1. **Polite crawling.** One request at a time per site, a gap between requests that doubles on each
+   429/503 (or follows `Retry-After`), and after three refusals in a row it stops asking that site for a
+   while. The crawler and the SEO audit share one download of each page within a report.
+2. **The store owner's signature.** A Shopify store owner can let us in: Shopify admin > Online Store >
+   Preferences > Crawler access > Create signature, then paste the two values on the app's account page
+   (or, for your own stores on your own server, in `CRAWL_SIGNATURES`). We send it only to that domain and
+   only on that account's reports. Signatures last up to 3 months.
+3. **DataForSEO fallback.** A page that is still refused is read through DataForSEO's On-Page crawler
+   (about $0.00015 a page, live mode only, capped by `ONPAGE_FALLBACK_MAX_PAGES`). The report labels these
+   pages "Via DataForSEO". robots.txt rules that shut out CompetitorWatchBot or RSiteAuditor are respected.
+4. **Our own signature (optional, for later).** Generate a key with `python3 scripts/make_bot_key.py`, set
+   `WEB_BOT_AUTH_KEY` on the server (with an `https://` `APP_URL`) and the app signs every request and
+   publishes its public key at `/.well-known/http-message-signatures-directory`. Shopify only lifts the
+   limits for signed bots it has registered: submit the form linked from
+   https://shopify.dev/changelog/bots-and-agents-should-identify-themselves-via-web-bot-auth once the app
+   is live. Until Shopify confirms, signing alone may not help.
+
 ## Step 5b: Page speed (Google PageSpeed Insights)
 
 The SEO audit measures Core Web Vitals through Google's free PageSpeed Insights API. The shared

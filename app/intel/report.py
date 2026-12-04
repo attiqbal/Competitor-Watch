@@ -15,7 +15,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
-from app import crawler
+from app import crawler, fetch
 from app.intel import advice as advice_mod
 from app.intel import dataforseo, discovery, evidence, niche as niche_mod, pricing, visibility
 
@@ -108,7 +108,7 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
 
     step(f"Reading {len(to_read)} competitor sites")
     with ThreadPoolExecutor(max_workers=4) as pool:
-        profiles = list(pool.map(lambda c: _profile(c.get("url") or f"https://{c['domain']}", limit=8), to_read))
+        profiles = list(pool.map(fetch.in_context(lambda c: _profile(c.get("url") or f"https://{c['domain']}", limit=8)), to_read))
     for c, prof in zip(to_read, profiles):
         c["url"] = c.get("url") or f"https://{c['domain']}"
         c["site"] = prof
@@ -179,6 +179,13 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
     niche["price_band"] = niche_mod.price_band(my_median, [(c.get("site") or {}).get("price_median") for c in competitors])
 
     _seo_scores(me, competitors)
+    report["crawl"] = crawl_summary(me, competitors)
+    if report["crawl"]["via_dataforseo"]:
+        notes.append(f"{report['crawl']['via_dataforseo']} page(s) were read through DataForSEO's crawler because the "
+                     "store rate-limited ours (Shopify limits bots it doesn't recognise). They are marked in the report.")
+    if report["crawl"]["refused"]:
+        notes.append(f"{report['crawl']['refused']} page(s) couldn't be read at all: the store kept refusing our crawler "
+                     "and no fallback was available. They are left out of the scores and price comparisons.")
 
     for c in competitors:
         c.pop("niche", None)  # internal; keep the report small
@@ -211,6 +218,19 @@ def rank_gaps(gaps: list[dict], limit: int = 15) -> list[dict]:
     return sorted(gaps, key=lambda g: -g["opportunity"])[:limit]
 
 
+def crawl_summary(me: dict, competitors: list[dict]) -> dict:
+    """How each site's pages were read: by us, through DataForSEO (store refused us), or not at all."""
+    sites = []
+    for c in [me] + competitors:
+        site = c.get("site") or {}
+        audit = c.get("seo_audit") or {}
+        via = (site.get("products_via_dataforseo") or 0) + len(audit.get("borrowed_pages") or [])
+        refused = (site.get("products_refused") or 0) + len(audit.get("unchecked_pages") or [])
+        sites.append({"domain": c.get("domain"), "via_dataforseo": via, "refused": refused})
+    return {"sites": sites, "via_dataforseo": sum(s["via_dataforseo"] for s in sites),
+            "refused": sum(s["refused"] for s in sites)}
+
+
 def _seo_scores(me: dict, competitors: list[dict]) -> None:
     """Run the SEO audit engine (app.seo.audit_site) on your site and each competitor.
 
@@ -240,7 +260,7 @@ def _seo_scores(me: dict, competitors: list[dict]) -> None:
             return  # a site we couldn't open would get a misleading score
         c["seo_score"] = int(res["score"])
         keep = ("url", "rule_version", "score", "grade", "category_scores", "counts", "vitals", "rules_checked", "top_issues",
-                "site_kind", "platform", "unchecked_pages", "partial", "missing_page_types")
+                "site_kind", "platform", "unchecked_pages", "partial", "missing_page_types", "borrowed_pages")
         compact = {k: res.get(k) for k in keep}
         compact["source"] = "full"
         compact["pages"] = [{"url": p.get("url"), "type": p.get("type"), "score": p.get("score")} for p in res.get("pages") or []]
@@ -253,4 +273,4 @@ def _seo_scores(me: dict, competitors: list[dict]) -> None:
         c["seo_audit"] = compact
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(one, [me] + competitors))
+        list(pool.map(fetch.in_context(one), [me] + competitors))

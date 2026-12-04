@@ -189,6 +189,7 @@ def _normalise_audit(audit: dict | None) -> dict | None:
         "source": audit.get("source") or ("full" if audit.get("rule_version") else "basic"),
         "site_kind": audit.get("site_kind"),
         "unchecked": audit.get("unchecked_pages") or [],
+        "borrowed": audit.get("borrowed_pages") or [],
         "partial": bool(audit.get("partial")),
         "missing_types": audit.get("missing_page_types") or [],
         "aeo": _normalise_aeo(audit.get("aeo")),

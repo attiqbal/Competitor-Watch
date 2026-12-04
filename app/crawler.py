@@ -2,7 +2,9 @@
 
 We read the public HTML of the home page and of product pages found in the
 store's sitemap.xml. We do not use Shopify's /products.json feed.
-We respect robots.txt and wait between requests.
+We respect robots.txt, name our bot, and pace and back off per host (app/fetch.py).
+A page the store still refuses (rate limit) can be read through DataForSEO's crawler instead
+(app/intel/onpage.py); such pages carry snapshot["source"] = "dataforseo_onpage".
 """
 
 from __future__ import annotations
@@ -10,7 +12,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import time
 import xml.etree.ElementTree as ET
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
@@ -18,7 +19,8 @@ from urllib.robotparser import RobotFileParser
 import httpx
 from bs4 import BeautifulSoup
 
-from app import config
+from app import config, fetch
+from app.intel import onpage
 from app.intel.tracking import page_extras
 
 log = logging.getLogger(__name__)
@@ -40,17 +42,14 @@ def domain_of(url: str) -> str:
 
 
 class Fetcher:
-    """Polite HTTP client: one domain at a time, robots.txt, a delay between requests."""
+    """Polite HTTP client for one site: robots.txt, per-host pacing and back-off (see app/fetch.py)."""
 
     def __init__(self, base_url: str, delay: float | None = None):
         self.base_url = base_url
         self.delay = config.CRAWL_DELAY_SECONDS if delay is None else delay
-        self.client = httpx.Client(
-            headers={"User-Agent": config.USER_AGENT, "Accept-Language": "en-GB,en;q=0.8"},
-            follow_redirects=True,
-            timeout=20,
-        )
-        self._last = 0.0
+        self.client = fetch.make_client()
+        self.refused = 0          # pages the site refused (429/503) even after backing off
+        self.last_status: int | None = None
         self.robots = RobotFileParser()
         try:
             r = self._get(urljoin(base_url, "/robots.txt"))
@@ -59,19 +58,17 @@ class Fetcher:
             self.robots.parse([])
 
     def _get(self, url: str) -> httpx.Response:
-        wait = self.delay - (time.monotonic() - self._last)
-        if wait > 0:
-            time.sleep(wait)
-        try:
-            return self.client.get(url)
-        finally:
-            self._last = time.monotonic()
+        return fetch.polite_get(self.client, url, min_gap=self.delay)
 
     def get(self, url: str) -> httpx.Response | None:
+        self.last_status = None
         if not self.robots.can_fetch(config.USER_AGENT, url):
             log.info("robots.txt disallows %s", url)
             return None
         resp = self._get(url)
+        self.last_status = resp.status_code
+        if resp.status_code in fetch.REFUSED:
+            self.refused += 1
         if resp.status_code >= 400:
             log.info("HTTP %s for %s", resp.status_code, url)
             return None
@@ -258,9 +255,17 @@ def crawl_competitor(
     pages: dict[str, dict] = {}
     try:
         home = fetcher.get(base_url + "/")
-        if home is None:
+        home_html = home.text if home is not None else None
+        home_source = None
+        if home is None and fetcher.last_status in fetch.REFUSED:
+            got = onpage.fetch_html(base_url + "/", robots=fetcher.robots)
+            if got:
+                home_html, home_source = got["html"], got["source"]
+        if home_html is None:
             raise RuntimeError(f"Couldn't open {base_url} (blocked or not reachable).")
-        home_snap = parse_page(home.text, base_url + "/", "home")
+        home_snap = parse_page(home_html, base_url + "/", "home")
+        if home_source:
+            home_snap["source"] = home_source
         all_products = find_product_urls(fetcher, limit=5000)
         home_snap["product_urls"] = all_products
         pages[base_url + "/"] = {"kind": "home", "snapshot": home_snap}
@@ -273,14 +278,35 @@ def crawl_competitor(
         # New products are read too (up to 20 extra) so the digest can show their prices.
         to_read = (tracked_before[:limit] + brand_new[:20] + rest)[: limit + min(len(brand_new), 20)]
 
+        skipped = 0
+        borrowed = 0
         for url in to_read:
-            try:
-                resp = fetcher.get(url)
-            except httpx.HTTPError as exc:
-                log.info("Failed %s: %s", url, exc)
-                continue
+            resp = None
+            refused = False
+            if fetch.cooling_down(url):
+                # The store keeps refusing us: stop asking it rather than hammer it.
+                refused = True
+            else:
+                try:
+                    resp = fetcher.get(url)
+                except httpx.HTTPError as exc:
+                    log.info("Failed %s: %s", url, exc)
+                    continue
+                refused = resp is None and fetcher.last_status in fetch.REFUSED
             if resp is not None:
                 pages[url] = {"kind": "product", "snapshot": parse_page(resp.text, url, "product")}
+            elif refused:
+                # Still refused after backing off (robots.txt-disallowed pages never get here).
+                got = onpage.fetch_html(url, robots=fetcher.robots)
+                if got:
+                    snap = parse_page(got["html"], url, "product")
+                    snap["source"] = got["source"]
+                    pages[url] = {"kind": "product", "snapshot": snap}
+                    borrowed += 1
+                else:
+                    skipped += 1
+        home_snap["pages_refused"] = skipped          # refused by the store and not recovered
+        home_snap["pages_borrowed"] = borrowed        # read through DataForSEO instead (app/intel/onpage.py)
     finally:
         fetcher.close()
     return pages
@@ -305,7 +331,7 @@ def site_profile(base_url: str, limit: int = 8, delay: float | None = None) -> d
         "product_count": len(home.get("product_urls") or []),
         "sample_products": [
             {"name": p.get("name"), "price": p.get("price"), "currency": p.get("currency"), "url": u,
-             "compare_at": p.get("compare_at")}
+             "compare_at": p.get("compare_at"), "source": p.get("source")}
             for u, p in ((u, pg["snapshot"]) for u, pg in pages.items() if pg["kind"] == "product")
         ],
         "promo": home.get("promo"),
@@ -317,4 +343,7 @@ def site_profile(base_url: str, limit: int = 8, delay: float | None = None) -> d
         # Google Search and Shopping read prices from Product structured data, not from og:price social tags.
         "products_with_price_data": sum(1 for p in products if p.get("price") is not None and p.get("price_source") != "social_tags"),
         "products_checked": len(products),
+        # Product pages the store refused (rate limit / bot protection) or that we skipped once it kept refusing.
+        "products_refused": home.get("pages_refused") or 0,
+        "products_via_dataforseo": home.get("pages_borrowed") or 0,
     }

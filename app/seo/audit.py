@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 
 import httpx
 
-from app import config
+from app import config, fetch
 from app.seo import aeo, rules, vitals
 from app.seo.facts import PageFacts, extract, page_type_of
 
@@ -30,11 +30,9 @@ log = logging.getLogger(__name__)
 SEVERITY_ORDER = {rules.CRITICAL: 0, rules.WARNING: 1, rules.TIP: 2, rules.INFO: 3}
 SKIP_LINK_PARTS = ("/cart", "/account", "/search", "/checkout", "/password", "/policies/", "/apps/", "/cdn/")
 RETRY_STATUSES = (429, 503)
-SLOWDOWN_DELAY = 2.0     # seconds between requests once a site has asked us to slow down
 RETRY_LATER = 30.0       # minimum wait before one last try at refused pages; a longer Retry-After (up to 90s) is honoured
 MAX_RETRY_LATER = 90.0
 LINK_BUDGET = 20         # most internal links checked per site audit (each is a request; shops rate-limit hard)
-MAX_RETRY_WAIT = 15.0
 BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 
 
@@ -45,11 +43,8 @@ class Site:
         p = urlparse(url if "://" in url else "https://" + url)
         self.base = f"{p.scheme}://{p.netloc}"
         self.delay = config.CRAWL_DELAY_SECONDS if delay is None else delay
-        self.client = client or httpx.Client(
-            headers={"User-Agent": config.USER_AGENT, "Accept": BROWSER_ACCEPT, "Accept-Language": "en-GB,en;q=0.8"},
-            follow_redirects=True, timeout=20,
-        )
-        self._last = 0.0
+        # Named bot, signed where the store owner allowed it, paced per host (app/fetch.py).
+        self.client = client or fetch.make_client(accept=BROWSER_ACCEPT)
         self._robots: RobotFileParser | None = None
         self._sitemap: list[str] | None = None
         self._llms: bool | None = None
@@ -59,48 +54,34 @@ class Site:
         self.throttled = False    # the site has answered 429/503 at least once: skip optional requests
         self.retry_after = 0.0    # longest Retry-After the site has sent
 
-    def _wait(self):
-        gap = self.delay - (time.monotonic() - self._last)
-        if gap > 0:
-            time.sleep(gap)
-        self._last = time.monotonic()
-
-    def _retry_wait(self, r: httpx.Response, attempt: int) -> float:
-        try:
-            ra = float(r.headers.get("retry-after", ""))
-        except ValueError:
-            ra = 0.0
-        self.retry_after = max(self.retry_after, ra)
-        return min(MAX_RETRY_WAIT, max(ra, 2.0 * (attempt + 1)))
+    def _note(self, r: httpx.Response) -> None:
+        if r.status_code in RETRY_STATUSES:
+            self.throttled = True
+            self.retry_after = max(self.retry_after, fetch.retry_after_seconds(r))
 
     def get(self, url: str, retries: int = 2, **kw) -> httpx.Response:
         """GET with polite back-off: on 429/503 wait (Retry-After if given) and slow down for the rest of the crawl."""
-        for attempt in range(retries + 1):
-            self._wait()
-            r = self.client.get(url, **kw)
-            if r.status_code in RETRY_STATUSES:
-                self.throttled = True
-            if r.status_code not in RETRY_STATUSES or attempt == retries:
-                if r.status_code in RETRY_STATUSES:
-                    self.refused += 1
-                return r
-            self.delay = max(self.delay, SLOWDOWN_DELAY)  # the site asked us to slow down
-            time.sleep(self._retry_wait(r, attempt))
+        r = fetch.polite_get(self.client, url, retries=retries, min_gap=self.delay, **kw)
+        self._note(r)
+        if r.status_code in RETRY_STATUSES:
+            self.refused += 1
+        return r
+
+    def _raw(self, method: str, url: str, **kw) -> httpx.Response:
+        with fetch.slot(url, self.delay):
+            r = self.client.request(method, url, **kw)
+        fetch.record(url, r.status_code, fetch.retry_after_seconds(r))
+        self._note(r)
         return r
 
     def head(self, url: str) -> int:
         try:
-            for attempt in range(2):
-                self._wait()
-                r = self.client.head(url, follow_redirects=False)
+            for _attempt in range(2):
+                r = self._raw("HEAD", url, follow_redirects=False)
                 if r.status_code in (405, 501, 403):
-                    self._wait()
-                    r = self.client.get(url, follow_redirects=False)
-                if r.status_code not in RETRY_STATUSES:
+                    r = self._raw("GET", url, follow_redirects=False)
+                if r.status_code not in RETRY_STATUSES or fetch.cooling_down(url):
                     return r.status_code
-                self.throttled = True
-                self.delay = max(self.delay, SLOWDOWN_DELAY)
-                time.sleep(self._retry_wait(r, attempt))
             return r.status_code
         except httpx.HTTPError:
             return 599
@@ -110,10 +91,8 @@ class Site:
         ua = aeo.BOT_USER_AGENTS.get(bot)
         if not ua:
             return None
-        self._wait()
         try:
-            r = self.client.get(self.base + "/", headers={"User-Agent": ua}, follow_redirects=True)
-            return r.status_code
+            return self._raw("GET", self.base + "/", headers={"User-Agent": ua}, follow_redirects=True).status_code
         except httpx.HTTPError:
             return None
 
@@ -174,8 +153,7 @@ class Site:
         if not self.base.startswith("https://"):
             return None
         try:
-            self._wait()
-            r = self.client.get("http://" + self.base[len("https://"):] + "/", follow_redirects=False)
+            r = self._raw("GET", "http://" + self.base[len("https://"):] + "/", follow_redirects=False)
             return r.status_code in (301, 302, 307, 308) and r.headers.get("location", "").startswith("https://")
         except httpx.HTTPError:
             return None
@@ -343,6 +321,39 @@ def audit_page(url: str, *, check_links: bool = True, max_links: int = 15, with_
             site.close()
 
 
+def _borrowed_page(site: Site, url: str, got: dict, *, key_page: bool = False, **context) -> dict:
+    """Audit a page from HTML that DataForSEO's crawler fetched for us (the store refused ours).
+    Page rules run on that HTML; response-header checks (X-Robots-Tag) can't, because the headers were theirs."""
+    f = extract(url, url, got.get("status") or 200, got["html"], {})
+    f.key_page = key_page
+    _robots_facts(f, site.robots)
+    _settle_type(f, context.get("site_kind"))
+    _site_facts(site, f, check_bots=False)
+    _apply_context(f, context)
+    out = _result(f)
+    out["rule_version"] = rules.RULE_VERSION
+    out["_facts"] = f
+    out["source"] = got.get("source")
+    out["note"] = got.get("label")
+    return out
+
+
+def _fallback(site: Site, url: str) -> dict | None:
+    try:
+        from app.intel import onpage
+    except Exception:  # noqa: BLE001
+        return None
+    return onpage.fetch_html(url, robots=site.robots)
+
+
+def _fallback_on() -> bool:
+    try:
+        from app.intel import onpage
+    except Exception:  # noqa: BLE001
+        return False
+    return onpage.available()
+
+
 SHOP_URL = re.compile(r"/(products?|collections?|product-category|shop)/", re.I)
 
 
@@ -500,9 +511,22 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
             results.append(r)
         pool.shutdown(wait=False, cancel_futures=True)
 
-        # One more try, after a pause, at pages the site refused with a rate limit.
+        # Pages the site refused with a rate limit: read them through DataForSEO's crawler when we have live
+        # DataForSEO access (labelled in the report), otherwise one more try of our own after a pause.
         refused = [i for i, r in enumerate(results) if not r.get("checked") and r["status"] in RETRY_STATUSES]
-        if refused:
+        if refused and _fallback_on():
+            for i in refused:
+                t = results[i]["requested_url"]
+                got = _fallback(site, t)
+                if got:
+                    results[i] = _borrowed_page(site, t, got, key_page=t in key_pages, site_kind=kind, **context)
+                    if t in vit and not vit[t].cancelled():  # Google's speed data doesn't depend on our crawler
+                        try:
+                            results[i]["_facts"].vitals = vit[t].result()
+                            results[i].update(_result(results[i]["_facts"]))
+                        except Exception:  # noqa: BLE001
+                            pass
+        elif refused:
             time.sleep(min(MAX_RETRY_LATER, max(RETRY_LATER, site.retry_after)) if RETRY_LATER else 0)
             site.throttled = False
             for i in refused:
@@ -516,6 +540,10 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
             spare = [u for u in site.sitemap if ("/products/" in u or "/product/" in u) and u not in tried][:2]
             for u in spare:
                 r = audit_page(u, check_links=False, site=site, site_kind=kind, **context)
+                if not r.get("checked") and r["status"] in RETRY_STATUSES and _fallback_on():
+                    got = _fallback(site, u)
+                    if got:
+                        r = _borrowed_page(site, u, got, site_kind=kind, **context)
                 results.append(r)
                 if r.get("checked"):
                     break
@@ -575,6 +603,9 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
             "vitals": next((r["vitals"] for r, _f in checked if r.get("vitals")), None),
             "rules_checked": len(rules.IMPLEMENTED),
             "unchecked_pages": unchecked,
+            # pages the site refused that DataForSEO's crawler read for us; their checks are in the score
+            "borrowed_pages": [{"url": r["url"], "type": r["type"], "source": r.get("source")}
+                               for r in results if r.get("checked") and r.get("source")],
             "checked": bool(checked),
         }
     finally:
