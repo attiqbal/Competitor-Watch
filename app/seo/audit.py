@@ -31,6 +31,8 @@ SEVERITY_ORDER = {rules.CRITICAL: 0, rules.WARNING: 1, rules.TIP: 2, rules.INFO:
 SKIP_LINK_PARTS = ("/cart", "/account", "/search", "/checkout", "/password", "/policies/", "/apps/", "/cdn/")
 RETRY_STATUSES = (429, 503)
 SLOWDOWN_DELAY = 2.0     # seconds between requests once a site has asked us to slow down
+RETRY_LATER = 30.0       # wait before one last try at pages a site refused (Shopify's rate limit clears in well under a minute)
+LINK_BUDGET = 20         # most internal links checked per site audit (each is a request; shops rate-limit hard)
 MAX_RETRY_WAIT = 15.0
 BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 
@@ -53,6 +55,7 @@ class Site:
         self.robots_found: bool | None = None
         self.robots_sitemaps: list[str] = []
         self.refused = 0          # requests refused even after retries (rate limit / bot protection)
+        self.throttled = False    # the site has answered 429/503 at least once: skip optional requests
 
     def _wait(self):
         gap = self.delay - (time.monotonic() - self._last)
@@ -72,6 +75,8 @@ class Site:
         for attempt in range(retries + 1):
             self._wait()
             r = self.client.get(url, **kw)
+            if r.status_code in RETRY_STATUSES:
+                self.throttled = True
             if r.status_code not in RETRY_STATUSES or attempt == retries:
                 if r.status_code in RETRY_STATUSES:
                     self.refused += 1
@@ -90,6 +95,7 @@ class Site:
                     r = self.client.get(url, follow_redirects=False)
                 if r.status_code not in RETRY_STATUSES:
                     return r.status_code
+                self.throttled = True
                 self.delay = max(self.delay, SLOWDOWN_DELAY)
                 time.sleep(self._retry_wait(r, attempt))
             return r.status_code
@@ -319,6 +325,7 @@ def audit_page(url: str, *, check_links: bool = True, max_links: int = 15, with_
             vit_future = pool.submit(vitals.fetch, url)
         f = _fetch_facts(site, url, check_links=check_links, max_links=max_links)
         f.key_page = key_page
+        _settle_type(f, context.get("site_kind"))
         _site_facts(site, f, check_bots=check_bots)
         if vit_future:
             f.vitals = vit_future.result()
@@ -331,6 +338,39 @@ def audit_page(url: str, *, check_links: bool = True, max_links: int = 15, with_
     finally:
         if own:
             site.close()
+
+
+SHOP_URL = re.compile(r"/(products?|collections?|product-category|shop)/", re.I)
+
+
+def _settle_type(f: PageFacts, kind: str | None) -> None:
+    """On a site that isn't an online shop, a pricing or plans page with Product data is still a main page,
+    not a product page: shipping, barcodes and product-description rules don't apply to it."""
+    if kind:
+        f.site_kind = kind
+    if kind == "site" and f.page_type in ("product", "collection") and not SHOP_URL.search(urlparse(f.final_url).path + "/"):
+        f.page_type = "other"
+        f.key_page = True
+
+
+def _check_links(site: Site, checked: list[tuple[dict, PageFacts]], max_per_page: int) -> list[tuple[dict, PageFacts]]:
+    """Check internal links after every page has been read, within one budget, and stop if the site starts
+    rate-limiting (a refused link isn't broken; spending requests on links costs us the pages themselves)."""
+    cache: dict[str, int] = {}
+    budget = LINK_BUDGET
+    touched = []
+    for r, f in checked:
+        links = [l["href"] for l in f.internal_links if not any(s in l["href"] for s in SKIP_LINK_PARTS)][:max_per_page]
+        for href in links:
+            if href not in cache:
+                if budget <= 0 or site.throttled:
+                    break
+                budget -= 1
+                cache[href] = site.head(href)
+            f.link_statuses[href] = cache[href]
+        if f.link_statuses:
+            touched.append((r, f))
+    return touched
 
 
 # ---------------- choosing pages ----------------
@@ -423,7 +463,7 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
     site = Site(url, delay=delay)
     try:
         home_url = site.base + "/"
-        home_facts = _fetch_facts(site, home_url, check_links=check_links, max_links=15)
+        home_facts = _fetch_facts(site, home_url, check_links=False, max_links=0)
         kind = context.pop("site_kind", None) or ("shop" if is_shop(site, home_facts) else "site")
         if pages:
             targets = pages
@@ -444,20 +484,35 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
                 f = home_facts
                 home_facts = None
                 f.site_kind = kind
+                _settle_type(f, kind)
                 _site_facts(site, f, check_bots=check_bots)
                 _apply_context(f, context)
                 r = _result(f)
                 r["_facts"] = f
             else:
-                r = audit_page(t, check_links=check_links, site=site, key_page=t in key_pages, site_kind=kind, **context)
+                r = audit_page(t, check_links=False, site=site, key_page=t in key_pages, site_kind=kind, **context)
             if t in vit and r.get("checked"):
                 r["_facts"].vitals = vit[t].result()
                 r.update(_result(r["_facts"]))
             results.append(r)
         pool.shutdown(wait=False, cancel_futures=True)
 
+        # One more try, after a pause, at pages the site refused with a rate limit.
+        refused = [i for i, r in enumerate(results) if not r.get("checked") and r["status"] in RETRY_STATUSES]
+        if refused:
+            time.sleep(RETRY_LATER)
+            site.throttled = False
+            for i in refused:
+                t = results[i]["requested_url"]
+                results[i] = audit_page(t, check_links=False, site=site, key_page=t in key_pages, site_kind=kind, **context)
+
         facts = [r.pop("_facts") for r in results]
         checked = [(r, f) for r, f in zip(results, facts) if r.get("checked")]
+        if check_links:
+            for r, f in _check_links(site, checked, max_per_page=10):
+                r.update(_result(f))
+        for r, f in zip(results, facts):
+            r.setdefault("summary", {})["platform"] = next((x.platform for x in facts if x.status == 200), f.platform)
         for page_url, finding in rules.site_rules([f for _r, f in checked]):
             for r, f in checked:
                 if r["url"] == page_url:

@@ -97,6 +97,7 @@ class PageFacts:
     bot_fetch: dict[str, int] = field(default_factory=dict)          # HTTP status per AI bot user agent (CDN/firewall check)
     has_sitemap: bool | None = None
     has_robots_txt: bool | None = None
+    has_contact_details: bool = False    # mailto:/tel: link, or email/telephone/contactPoint in Organization data
 
     # Filled in by the audit runner when available (need extra requests or outside data)
     vitals: dict | None = None                       # from app.seo.vitals
@@ -141,10 +142,13 @@ AI_INSTRUCTION_RE = re.compile(
 
 
 def _author_of(item: dict) -> str | None:
+    """Author name; an author given only as a reference (e.g. {"@id": "#org"}) still counts, as it does for Google."""
     a = item.get("author")
     for x in (a if isinstance(a, list) else [a]):
         if isinstance(x, dict) and x.get("name"):
             return str(x["name"])
+        if isinstance(x, dict) and (x.get("@id") or x.get("@type")):
+            return str(x.get("@id") or x.get("@type"))
         if isinstance(x, str) and x.strip():
             return x.strip()
     return None
@@ -424,6 +428,8 @@ def _aeo_facts(f: PageFacts, soup, main, host: str, final_url: str) -> None:
             name = " ".join(el.get_text(" ", strip=True).split())
             f.author = name[:80] or None
     f.visible_date = bool(main.find("time")) or bool(DATE_TEXT_RE.search(f.main_text))
+    f.has_contact_details = bool(soup.find("a", href=re.compile(r"^\s*(mailto|tel):", re.I))) or any(
+        it.get("contactPoint") or it.get("email") or it.get("telephone") for it in f.json_ld_items)
 
     # Hidden text or HTML comments that try to instruct AI tools (prompt injection). Answer engines
     # treat this as manipulation; Google's spam policies cover hidden text.

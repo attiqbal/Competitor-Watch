@@ -585,7 +585,7 @@ def offers_incomplete(f: PageFacts):
 
 @rule("ECO-03")
 def price_mismatch(f: PageFacts):
-    if not f.products or not f.visible_prices:
+    if not f.products or not f.visible_prices or f.site_kind == "site":
         return []
     prices = {p for p in (_offer_price(o) for o in _offers(f.products[0])) if p is not None}
     if prices and not any(abs(v - p) < 0.01 for v in f.visible_prices for p in prices):
@@ -598,7 +598,8 @@ def price_mismatch(f: PageFacts):
 
 @rule("ECO-04")
 def product_fields(f: PageFacts):
-    if not f.products:
+    # Barcodes, brand and shipping are shop concerns: a service or plans page with Product data is left alone.
+    if not f.products or f.site_kind == "site":
         return []
     p = f.products[0]
     missing = [k for k in ("image", "brand") if not p.get(k)]
@@ -623,7 +624,7 @@ def no_rating(f: PageFacts):
 
 @rule("ECO-06")
 def merchant_fields(f: PageFacts):
-    if not f.products:
+    if not f.products or f.site_kind == "site":
         return []
     offers = _offers(f.products[0])
     if offers and not any(o.get("shippingDetails") for o in offers) or offers and not any(o.get("hasMerchantReturnPolicy") for o in offers):
@@ -688,7 +689,7 @@ def json_ld_errors(f: PageFacts):
     if f.json_ld_errors:
         out += F("ECO-10", WARNING, f"{f.json_ld_errors} broken structured-data block{'s' if f.json_ld_errors > 1 else ''}",
                  "Google ignores JSON-LD it can't read.", "Fix the JSON syntax (test with Google's Rich Results Test).")
-    if len(f.products) > 1:
+    if len(f.products) > 1 and f.site_kind != "site":  # several plans on a pricing page are fine
         names = {str(p.get("name")) for p in f.products}
         prices = {_offer_price(o) for p in f.products for o in _offers(p)[:1]}
         if len(prices - {None}) > 1 or len(names) > 1:

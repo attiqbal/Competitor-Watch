@@ -21,6 +21,7 @@ from app.seo import audit_site  # noqa: E402
 
 
 def main() -> None:
+    sys.stdout.reconfigure(line_buffering=True)  # show progress when piped through tee
     ap = argparse.ArgumentParser()
     ap.add_argument("sites", nargs="+")
     ap.add_argument("--out", default="out-check")
@@ -31,6 +32,7 @@ def main() -> None:
     for site in args.sites:
         url = site if "://" in site else "https://" + site
         t = time.time()
+        print(f"Auditing {site}...")
         res = audit_site(url, with_vitals=args.vitals and bool(os.environ.get("PAGESPEED_API_KEY")))
         secs = round(time.time() - t)
         (out / f"{site.replace('/', '_')}.json").write_text(json.dumps(res, indent=1, default=str))

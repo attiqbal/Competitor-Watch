@@ -205,8 +205,9 @@ def author(f: PageFacts):
     """AEO-07: articles and guides should say who wrote them."""
     if not f.is_article or f.status != 200 or f.author:
         return []
-    return _f("AEO-07", WARNING, "Article doesn't say who wrote it",
-              "Google's guidance and AI answer engines favour content with a clear, accountable author.",
+    return _f("AEO-07", WARNING, "Article doesn't name an author",
+              "Neither the page nor its structured data names an author (a person or your organisation). Google's guidance "
+              "and AI answer engines favour content with a clear, accountable author.",
               "Add a visible byline with the author's name and role, and an author in the Article structured data.",
               "Blog posts > set the Author, and make sure your theme shows it.")
 
@@ -230,6 +231,8 @@ def about_contact(f: PageFacts):
     missing = [name for name, words in (("About", ("about", "our-story", "our story", "who-we-are", "who we are")),
                                          ("Contact", ("contact", "get in touch", "support")))
                if not any(w in blob for w in words)]
+    if "Contact" in missing and f.has_contact_details:
+        missing.remove("Contact")  # an email/phone link or ContactPoint data already says how to reach you
     if missing:
         return _f("AEO-09", WARNING, f"No {' or '.join(missing)} page linked from the home page",
                   "AI answer engines and Google look for who runs a site and how to reach them before trusting it.",
@@ -368,7 +371,7 @@ def summarise(pages: list[dict], facts: list[PageFacts]) -> dict:
     findings = []
     for r in pages:
         for x in r.get("aeo_findings", []):
-            key = (x["rule"], x["title"])
+            key = x["rule"] if x["rule"] in SHARED_RULES else (x["rule"], x["title"])
             if key not in seen:
                 seen.add(key)
                 findings.append({**x, "url": r["url"], "page_type": r["type"]})

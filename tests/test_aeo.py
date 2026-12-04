@@ -173,7 +173,7 @@ class FakeSite:
                 ua = self.headers.get("User-Agent", "")
                 if site.block_bots and any(b in ua for b in aeo.BOT_USER_AGENTS):
                     return self._send(403, "Forbidden", body)
-                if path == "/slow" or (path == "/pricing" and site.hits[path] == 1):
+                if path == "/slow" or (path == "/pricing" and site.hits[path] <= 1):
                     self.send_response(429)
                     self.send_header("Retry-After", "0")
                     self.end_headers()
@@ -225,6 +225,7 @@ def test_non_shop_site_audits_main_pages(site, monkeypatch):
     config.CRAWL_DELAY_SECONDS = 0
     monkeypatch.setattr(audit, "MAX_RETRY_WAIT", 0.01)
     monkeypatch.setattr(audit, "SLOWDOWN_DELAY", 0)
+    monkeypatch.setattr(audit, "RETRY_LATER", 0)
     out = audit.audit_site(site.url, with_vitals=False, delay=0)
     urls = [p["url"].replace(site.url, "") for p in out["pages"]]
     assert out["site_kind"] == "site"
@@ -250,6 +251,7 @@ def test_always_refused_page_is_left_out(site, monkeypatch):
     config.CRAWL_DELAY_SECONDS = 0
     monkeypatch.setattr(audit, "MAX_RETRY_WAIT", 0.01)
     monkeypatch.setattr(audit, "SLOWDOWN_DELAY", 0)
+    monkeypatch.setattr(audit, "RETRY_LATER", 0)
     site.block_bots = False
     out = audit.audit_site(site.url, pages=[site.url + "/", site.url + "/slow"], with_vitals=False, delay=0)
     slow = out["pages"][1]
@@ -257,3 +259,43 @@ def test_always_refused_page_is_left_out(site, monkeypatch):
     assert out["unchecked_pages"][0]["status"] == 429
     assert out["score"] == out["pages"][0]["score"]  # only the page we could read is scored
     assert "AEO-02" not in {x["rule"] for x in out["aeo"]["findings"]}
+
+
+# ---------------- false positives found on mocktestroom.com and teamsupply.uk ----------------
+
+def test_author_given_as_organisation_reference_counts():
+    html = guide_html(byline=False).replace('"headline"', '"author": {"@id": "https://mockexams.co.uk/#org"}, "headline"')
+    assert "AEO-07" not in aeo_rules(facts(GUIDE, html))
+
+
+def test_contact_details_in_org_data_count_as_contact():
+    org = {**ORG, "contactPoint": {"@type": "ContactPoint", "email": "help@mockexams.co.uk"}}
+    nav = '<nav><a href="/pricing">Pricing</a><a href="/about">About us</a><a href="/courses">Courses</a></nav>'
+    html = home_html(nav=nav).replace(json.dumps(ORG), json.dumps(org))
+    assert "AEO-09" not in aeo_rules(facts(HOME, html))
+    assert "AEO-09" in aeo_rules(facts(HOME, home_html(nav=nav)))
+
+
+def test_pricing_page_with_product_data_on_a_non_shop_is_not_a_product_page():
+    plans = [{"@type": "Product", "name": n, "offers": {"@type": "Offer", "price": p, "priceCurrency": "GBP"}}
+             for n, p in (("Mock Test Pack", "9"), ("Monthly Plus", "19"), ("90-Day Intensive", "39"))]
+    html = home_html(extra_head=f'<script type="application/ld+json">{json.dumps(plans)}</script>')
+    f = F.extract(HOME + "pricing", HOME + "pricing", 200, html, {})
+    assert f.page_type == "product"  # on its own it looks like a product page...
+    audit._settle_type(f, "site")
+    assert f.page_type == "other" and f.key_page  # ...but on a non-shop site it's a main page
+    assert not {x.rule for x in rules.run_rules(f)} & {"ECO-04", "ECO-06", "ECO-10", "CNT-09"}
+    shop_page = F.extract("https://s.uk/products/x", "https://s.uk/products/x", 200, html, {})
+    audit._settle_type(shop_page, "site")
+    assert shop_page.page_type == "product"
+
+
+def test_page_refused_twice_is_tried_again_later(site, monkeypatch):
+    config.CRAWL_DELAY_SECONDS = 0
+    for k, v in (("MAX_RETRY_WAIT", 0.01), ("SLOWDOWN_DELAY", 0), ("RETRY_LATER", 0)):
+        monkeypatch.setattr(audit, k, v)
+    site.block_bots = False
+    # /pricing: 429 on the first 3 hits (the first fetch and its 2 retries), then fine
+    site.hits["/pricing"] = -2
+    out = audit.audit_site(site.url, pages=[site.url + "/", site.url + "/pricing"], with_vitals=False, delay=0)
+    assert out["pages"][1]["checked"] and not out["unchecked_pages"] and site.hits["/pricing"] >= 2
