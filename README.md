@@ -52,11 +52,33 @@ node tests/extension/test_audit.js                     # extension check (needs 
 - `app/analysis.py` – the "enter your website" report
 - `app/crawler.py` – reads store pages (home, sitemap, products)
 - `app/diff.py` – spots what changed between two checks
-- `app/seo.py` – DataForSEO: competitors, rankings, keyword gaps
-- `app/ai.py` – Claude: advice and digest wording
+- `app/intel/` – the competitor intelligence engine (see below)
+- `app/ai.py` – Claude client used for advice and digest wording
 - `app/jobs.py` – daily check, weekly digest, scheduler
 - `app/db.py` – the SQLite tables
 - `extension/` – the Chrome extension
+
+## Competitor intelligence (`app/intel/`)
+
+| Module | What it does |
+|---|---|
+| `niche.py` | Works out what you sell and who for, from your own pages (product names count most), plus the searches Google ties to your site. |
+| `discovery.py` | Finds competitors three ways (search overlap, live Google results for your niche, ones you type in), drops marketplaces, publishers and review sites, reads each candidate's site, and keeps the ones that sell similar things, each with a plain reason. |
+| `dataforseo.py` | DataForSEO client: rankings, keyword gaps, traffic estimates, backlinks, live Google results with AI Overviews, AI Mode, ChatGPT and Gemini answers. Caches every response, logs every cost and stops at a daily budget. |
+| `visibility.py` | AI-search visibility: which shops ChatGPT, Gemini and Google's AI Overviews name or cite for your niche, and your share against competitors. |
+| `pricing.py` | Your typical price against each competitor's, and like-for-like product matches. |
+| `tracking.py` | Sales (a crossed-out "was" price), home-page offers, price history, Google ranking moves on searches you also rank for, and how important each change is. |
+| `evidence.py` | Turns everything collected into numbered facts (E1, E2, …) and checks claims against them. |
+| `advice.py` | What to improve and how to win each competitor's customers. Claude must cite evidence; any point that cites nothing, uses a number not in its evidence, or names a site we have no data on is dropped and replaced by rule-based advice built from the evidence. |
+| `digest.py` | Weekly digest: the moves that matter, linked to your own products where a competitor's price change hits something you sell, and "your moves this week". Same evidence checks. |
+| `report.py` | Runs the whole "enter your website" analysis. |
+
+**No DataForSEO account yet?** Set `DATAFORSEO_MODE=demo` to run everything on recorded sample responses
+(`app/intel/fixtures/`, shapes taken from DataForSEO's published API spec). Reports say clearly that the figures are samples.
+With a login, the default is live, and `DATAFORSEO_DAILY_BUDGET_USD` (default $5) caps spend.
+
+Rough cost of one full analysis with live data: about $0.40 (Labs calls for you and up to 3 competitors, backlinks for every site (about $0.17 of it),
+3 Google searches with AI Overviews, 3 ChatGPT and 3 Gemini answers). Repeat analyses within a week reuse cached data.
 
 ## Known limits of this first version
 

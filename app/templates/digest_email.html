@@ -5,6 +5,24 @@
   <h1 style="font-size:22px;margin:8px 0 12px">Your competitor digest</h1>
   <p style="font-size:15px;line-height:1.5">{{ intro }}</p>
 
+  {% if actions %}
+  <div style="background:#eff6ff;border-radius:8px;padding:14px 16px;margin:16px 0">
+    <h2 style="font-size:16px;margin:0 0 8px">Your moves this week</h2>
+    <ol style="margin:0;padding-left:20px;line-height:1.5;font-size:14px">
+    {% for a in actions %}<li style="margin-bottom:6px"><b>{{ a.title }}</b><br>{{ a.detail }}</li>{% endfor %}
+    </ol>
+  </div>
+  {% endif %}
+
+  {% if highlights %}
+  <h2 style="font-size:16px;margin:18px 0 6px">Worth a look</h2>
+  <ul style="margin:0;padding-left:18px;line-height:1.5;font-size:14px">
+  {% for ch in highlights %}
+    <li><b>{{ ch.competitor_name }}:</b> {% if ch.page_url %}<a href="{{ ch.page_url }}" style="color:#1f2937">{{ ch.summary }}</a>{% else %}{{ ch.summary }}{% endif %}{% if ch.context %} <span style="color:#6b7280">({{ ch.context }})</span>{% endif %}</li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+
   {% for name, cats in by_comp.items() %}
   <div style="border:1px solid #e5e7eb;border-radius:8px;padding:16px;margin:18px 0">
     <h2 style="font-size:18px;margin:0 0 6px">{{ name }}</h2>
@@ -15,7 +33,7 @@
       <h3 style="font-size:14px;margin:14px 0 4px;color:#374151">{{ labels.get(cat, cat) }}</h3>
       <ul style="margin:0;padding-left:18px;line-height:1.5;font-size:14px">
       {% for ch in items %}
-        <li>{% if ch.page_url %}<a href="{{ ch.page_url }}" style="color:#1f2937">{{ ch.summary }}</a>{% else %}{{ ch.summary }}{% endif %}</li>
+        <li>{% if ch.page_url %}<a href="{{ ch.page_url }}" style="color:#1f2937">{{ ch.summary }}</a>{% else %}{{ ch.summary }}{% endif %}{% if ch.context %} <span style="color:#6b7280">({{ ch.context }})</span>{% endif %}</li>
       {% endfor %}
       </ul>
     {% endfor %}
