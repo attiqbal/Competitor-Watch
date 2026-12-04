@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1280px;height:800px;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+body{background:radial-gradient(1200px 700px at 80% 20%,#6d6af8 0%,#4338ca 55%,#312e81 100%);display:flex;align-items:center;gap:70px;padding:0 90px;box-sizing:border-box;color:#fff}
+.text{flex:1}
+.kicker{display:inline-flex;align-items:center;gap:10px;font-weight:700;font-size:20px;opacity:.95}
+.kicker img{width:36px;height:36px;border-radius:9px;background:#fff}
+h1{font-size:58px;line-height:1.05;margin:26px 0 18px;letter-spacing:-.025em}
+p{font-size:23px;line-height:1.45;margin:0;color:#e0e3ff;max-width:560px}
+.shot{flex:none;width:440px;height:600px;border-radius:16px;overflow:hidden;box-shadow:0 30px 80px rgba(10,10,40,.5),0 0 0 1px rgba(255,255,255,.15)}
+.shot img{width:440px;display:block}
+</style></head><body>
+<div class="text"><div class="kicker"><img src="icon.svg" alt="">Competitor Watch</div><h1 id="t"></h1><p id="s"></p></div>
+<div class="shot"><img id="i" alt=""></div>
+<script>
+const q=new URLSearchParams(location.search);
+document.getElementById("t").textContent=q.get("title");document.getElementById("s").textContent=q.get("sub");
+const i=document.getElementById("i");i.src="shots/"+q.get("img");if(q.get("offset"))i.style.marginTop="-"+q.get("offset")+"px";
+</script></body></html>

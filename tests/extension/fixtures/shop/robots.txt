@@ -1,0 +1,11 @@
+User-agent: *
+Disallow: /cart
+Disallow: /checkout
+
+User-agent: GPTBot
+Disallow: /
+
+User-agent: PerplexityBot
+Disallow: /
+
+Sitemap: /sitemap.xml
