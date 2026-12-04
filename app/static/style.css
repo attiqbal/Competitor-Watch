@@ -536,3 +536,14 @@ button.danger:not(.btn-link){background:var(--bad);color:#fff;border-color:trans
 .settings-grid .card{margin:0 0 18px}
 @media(max-width:600px){.kpi{padding:14px}.kpi .k-val{font-size:23px}.kpi .k-label svg{display:none}}
 .progress-list li.done .ico::before{content:"✓";font-size:12px;font-weight:800;line-height:1}
+
+/* confirm / change competitors */
+.comp-edit{margin-top:22px;padding:18px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg)}
+.comp-edit h3{margin:0 0 4px}
+.comp-edit p{margin:0}
+.comp-edit-form{display:grid;gap:12px;margin-top:14px}
+.comp-edit-form fieldset{border:0;padding:0;margin:0;display:grid;gap:8px}
+.comp-edit-form legend{font-weight:600;margin-bottom:6px}
+.comp-opt span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.comp-edit-form textarea{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--card)}
+.comp-edit-form .btn{justify-self:start}

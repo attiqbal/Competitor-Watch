@@ -289,6 +289,22 @@ def crawl_competitor(
 MIN_PRICES_FOR_TYPICAL = 3
 
 
+_HANDLE_JUNK = re.compile(r"(^|-)(\d+|[a-f0-9]{8,}|copy|\d+[a-z]?)(?=-|$)")
+
+
+def product_names_from_urls(urls: list[str], limit: int = 400) -> list[str]:
+    """Rough product names from product URLs ("/products/babolat-air-viper-padel-racket" -> "babolat air viper
+    padel racket"). Every product in the sitemap, not just the few pages read, so it shows the whole range."""
+    out = []
+    for u in urls[:limit]:
+        handle = urlparse(u).path.rstrip("/").rsplit("/", 1)[-1].lower()
+        handle = _HANDLE_JUNK.sub("", handle)
+        name = " ".join(w for w in handle.split("-") if w)
+        if name:
+            out.append(name)
+    return out
+
+
 def site_profile(base_url: str, limit: int = 8, delay: float | None = None) -> dict:
     """Quick look at a store for the analysis screen: home page SEO plus a sample of products."""
     pages = crawl_competitor(base_url, limit=limit, delay=delay)
@@ -308,6 +324,7 @@ def site_profile(base_url: str, limit: int = 8, delay: float | None = None) -> d
              "compare_at": p.get("compare_at")}
             for u, p in ((u, pg["snapshot"]) for u, pg in pages.items() if pg["kind"] == "product")
         ],
+        "product_names": product_names_from_urls(home.get("product_urls") or []),
         "promo": home.get("promo"),
         "price_low": prices[0] if prices else None,
         "price_high": prices[-1] if prices else None,

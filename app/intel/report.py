@@ -46,7 +46,10 @@ def _soft(notes: list[str], what: str, fn, *args, default=None, **kwargs):
         return default
 
 
-def run(url: str, manual_competitors: list[str] | None = None, progress: Callable[[str], None] | None = None) -> dict:
+def run(url: str, manual_competitors: list[str] | None = None, progress: Callable[[str], None] | None = None,
+        removed: list[str] | None = None, confirmed: bool = False) -> dict:
+    """removed: competitors the owner took off the list (never suggested again).
+    confirmed: the owner confirmed the list, so use exactly manual_competitors and skip automatic discovery."""
     step = progress or (lambda _msg: None)
     domain = crawler.domain_of(url)
     mode = dataforseo.mode()
@@ -59,7 +62,7 @@ def run(url: str, manual_competitors: list[str] | None = None, progress: Callabl
         notes.append("Search rankings are off (no DataForSEO key), so add competitors yourself.")
 
     try:
-        return _run(report, url, domain, manual_competitors or [], step, search)
+        return _run(report, url, domain, manual_competitors or [], step, search, removed or [], confirmed)
     except dataforseo.BudgetExceeded as exc:
         notes.append(str(exc))
         report.setdefault("you", {"domain": domain})
@@ -70,7 +73,8 @@ def run(url: str, manual_competitors: list[str] | None = None, progress: Callabl
         return report
 
 
-def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, search: bool) -> dict:
+def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, search: bool,
+         removed: list[str] | None = None, confirmed: bool = False) -> dict:
     notes = report["notes"]
 
     # 1. You
@@ -100,8 +104,12 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
         d = crawler.domain_of(extra_url)
         if d != domain and all(m["domain"] != d for m in manual):
             manual.append({"domain": d, "url": extra_url})
-    found = discovery.gather(domain, niche, manual)
+    found = discovery.gather(domain, niche, manual, my_rankings=my_rankings, my_traffic=me.get("traffic"),
+                             blocked=removed, auto=not confirmed)
     notes += found["errors"]
+    report["market_keywords"] = found["market_keywords"][:20]
+    report["removed_competitors"] = sorted({r for r in removed or [] if r})
+    report["confirmed_competitors"] = confirmed
     manual_c = [c for c in found["candidates"] if "manual" in c["found_by"]]
     auto_c = [c for c in found["candidates"] if "manual" not in c["found_by"]][:CANDIDATES_TO_READ]
     to_read = manual_c + auto_c
@@ -113,10 +121,18 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
         c["url"] = c.get("url") or f"https://{c['domain']}"
         c["site"] = prof
         c["niche"] = niche_mod.detect(prof, c["domain"]) if not prof.get("error") else {}
-    finalists = discovery.finalize(manual_c, niche, len(found["serps"]), limit=MAX_TOTAL_COMPETITORS)
-    finalists += discovery.finalize(auto_c, niche, len(found["serps"]), limit=MAX_AUTO_COMPETITORS)
+    sells_online = bool(my_site.get("product_count") or my_site.get("products_with_price_data"))
+    finalists = discovery.finalize(manual_c, niche, len(found["serps"]), limit=MAX_TOTAL_COMPETITORS, you_sell_online=sells_online)
+    finalists += discovery.finalize(auto_c, niche, len(found["serps"]), limit=MAX_AUTO_COMPETITORS, you_sell_online=sells_online)
     competitors = finalists[:MAX_TOTAL_COMPETITORS]
-    report["excluded_sites"] = found["excluded"][:10]
+    picked = {c["domain"] for c in competitors}
+    # Runners-up the owner can add with one click, best first: read but not picked, then not read.
+    report["other_candidates"] = [
+        {k: c.get(k) for k in ("domain", "traffic", "why_competitor", "relevance") if c.get(k) is not None}
+        | {"why_competitor": c.get("why_competitor") or discovery.explain(c, niche, len(found["serps"]))}
+        for c in found["candidates"] if c["domain"] not in picked and "manual" not in c["found_by"]
+    ][:8]
+    report["excluded_sites"] = found["excluded"][:12]
 
     # 3. Compare
     if search and competitors:

@@ -17,9 +17,11 @@ def start(token: str, url: str, manual_competitors: list[str] | None = None) -> 
     threading.Thread(target=run, args=(token, url, manual_competitors), daemon=True).start()
 
 
-def run(token: str, url: str, manual_competitors: list[str] | None = None) -> None:
+def run(token: str, url: str, manual_competitors: list[str] | None = None,
+        removed: list[str] | None = None, confirmed: bool = False) -> None:
     try:
-        report = intel_report.run(url, manual_competitors, progress=lambda msg: db.update_report(token, progress=msg))
+        report = intel_report.run(url, manual_competitors, progress=lambda msg: db.update_report(token, progress=msg),
+                                  removed=removed, confirmed=confirmed)
         db.update_report(token, status="done", progress="Done", data=report)
     except Exception as exc:  # noqa: BLE001
         log.exception("Analysis failed for %s", url)

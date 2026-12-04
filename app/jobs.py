@@ -175,7 +175,8 @@ def _job_digest(payload: dict) -> None:
 
 @tasks.handler("analysis")
 def _job_analysis(payload: dict) -> None:
-    analysis.run(payload["token"], payload["url"], payload.get("manual") or [])
+    analysis.run(payload["token"], payload["url"], payload.get("manual") or [],
+                 removed=payload.get("removed") or [], confirmed=bool(payload.get("confirmed")))
 
 
 def start_scheduler():

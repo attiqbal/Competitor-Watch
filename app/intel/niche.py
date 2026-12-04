@@ -18,6 +18,13 @@ premium luxury perfect beautiful great ltd limited co com www page site range ju
 small large medium mini x vs item items order today now day days week this that these those
 """.split())
 
+# Words in product names that describe a variant, not the kind of product.
+VARIANT_WORDS = set("""
+black white grey gray navy blue red green pink purple yellow orange brown beige cream ivory khaki olive
+burgundy maroon teal turquoise lilac lavender charcoal silver gold multi multicolour multicolor neon
+xs xxs xl xxl xxxl xxxxl size sizes junior senior youth adult one two three four five six pair pairs
+""".split())
+
 # word -> category, checked in order. Simple on purpose: the label shown to users comes from their own words.
 CATEGORIES = [
     ("Home fragrance", {"candle", "candles", "diffuser", "diffusers", "wax", "melts", "incense", "fragrance"}),
@@ -57,7 +64,7 @@ def _brand_tokens(domain: str, title: str | None, product_words: set[str]) -> se
     """Words that are the shop's name rather than what it sells (never words used in product names)."""
     stem = re.sub(r"[^a-z0-9]", "", domain.split(".")[0].lower())
     brand: set[str] = set()
-    for part in re.split(r"\s[|–—:-]\s", title or ""):
+    for part in re.split(r"\s[|–—-]\s|\s*[:|]\s+", title or ""):
         joined = re.sub(r"[^a-z0-9]", "", part.lower())
         if joined and (joined in stem or stem in joined):
             brand |= set(_tokens(part))
@@ -77,14 +84,81 @@ def _stem(word: str) -> str:
 
 
 def _content_words(tokens: list[str], brand: set[str]) -> list[str]:
-    return [t for t in tokens if t not in STOPWORDS and t not in brand and not t.isdigit() and len(t) > 2]
+    return [t for t in tokens if t not in STOPWORDS and t not in VARIANT_WORDS and t not in brand and not t.isdigit() and len(t) > 2]
+
+
+def _list_phrases(text: str | None) -> list[str]:
+    """Phrases from a list heading: "IELTS, PTE, TOEFL and OET practice tests" -> "ielts practice tests", ...
+    Shops and services often name everything they sell in one line like that."""
+    t = (text or "").lower().strip()
+    if t.count(",") + t.count(" and ") + t.count(" & ") < 1:
+        return []
+    parts = [p.strip() for p in re.split(r",|\s&\s|\sand\s", t) if p.strip()]
+    if len(parts) < 2:
+        return []
+    last = parts[-1].split()
+    heads = [p for p in parts[:-1]]
+    if all(len(p.split()) == 1 for p in heads) and len(last) >= 2:
+        tail = " ".join(last[1:])
+        return [f"{h} {tail}" for h in heads + [last[0]]]
+    return [p for p in parts if 1 <= len(p.split()) <= 4]
+
+
+def product_phrases(names: list[str], brand: set[str], limit: int = 12) -> list[str]:
+    """The kinds of product a shop sells, in the words shoppers search with ("padel rackets", "sports bras").
+
+    Product names usually end with the kind of product ("Babolat Air Viper Padel Racket"), so the last real word
+    of each name is counted, then paired with the word most often in front of it across products."""
+    heads: Counter = Counter()
+    pairs: dict[str, Counter] = {}
+    forms: dict[str, Counter] = {}
+    for name in names:
+        # "Short Sleeve Tee - Second Skin", "Training Football, Size 4": the kind of product comes first.
+        name = re.split(r"\s[-–—|]\s|,|\(", name)[0]
+        words = [w for w in _tokens(name) if w not in VARIANT_WORDS and w not in brand and not w.isdigit()]
+        words = [w for w in words if w not in STOPWORDS and len(w) > 1]
+        if not words:
+            continue
+        head = words[-1]
+        st = _stem(head)
+        heads[st] += 1
+        forms.setdefault(st, Counter())[head] += 1
+        if len(words) >= 2:
+            pairs.setdefault(st, Counter())[words[-2]] += 1
+    total = sum(heads.values()) or 1
+    out: list[str] = []
+    for st, n in heads.most_common():
+        if n < 2 and total > 3:
+            break
+        plural = st + "es" if st.endswith(("s", "x", "ch", "sh")) else (st[:-1] + "ies" if st.endswith("y") and st[-2:-1] not in "aeiou" else st + "s")
+        head_word = plural if not forms[st].most_common(1)[0][0].endswith("s") or st.endswith("s") else forms[st].most_common(1)[0][0]
+        mods = [(m, k) for m, k in (pairs.get(st) or Counter()).most_common(3) if k >= max(2, n * 0.25)]
+        if mods:
+            out += [f"{m} {head_word}" for m, _ in mods]
+        elif n >= 2:
+            out.append(head_word)
+        if len(out) >= limit:
+            break
+    return list(dict.fromkeys(out))
+
+
+def _dedupe_phrases(phrases: list[str]) -> list[str]:
+    """Drop repeats that differ only by plurals ("sports bra" / "sports bras")."""
+    seen, out = set(), []
+    for ph in phrases:
+        key = " ".join(_stem(w) for w in ph.split())
+        if key not in seen:
+            seen.add(key)
+            out.append(ph)
+    return out
 
 
 def detect(site: dict, domain: str, search_keywords: list[dict] | None = None) -> dict:
-    """Return {label, category, keywords, audience, terms, seed_searches, ai_prompts}."""
+    """Return {label, category, keywords, audience, terms, seed_searches, product_phrases, ai_prompts}."""
     title = site.get("title") or ""
     products = [p.get("name") for p in site.get("sample_products") or [] if p.get("name")]
-    product_words = {t for name in products for t in _tokens(name)}
+    catalogue = site.get("product_names") or []
+    product_words = {t for name in products + catalogue for t in _tokens(name)}
     brand = _brand_tokens(domain, title, product_words)
 
     uni: Counter = Counter()
@@ -104,7 +178,10 @@ def detect(site: dict, domain: str, search_keywords: list[dict] | None = None) -
             bi[key] += weight
             bi_sources[key] += 1
 
-    for text, weight in [(title, 2), (site.get("h1"), 2), (site.get("meta_description"), 1)] + [(n, 3) for n in products]:
+    # The sitemap's product names cover the whole range; spread a fixed weight over them so a big catalogue
+    # outweighs the home page title, but a single odd product doesn't.
+    per_item = min(1.0, 60 / len(catalogue)) if catalogue else 0
+    for text, weight in [(title, 2), (site.get("h1"), 2), (site.get("meta_description"), 1)] + [(n, 3) for n in products] + [(n, per_item) for n in catalogue]:
         add(text, weight)
     for kw in search_keywords or []:
         add(kw.get("keyword"), 1 + min((kw.get("volume") or 0) / 1000, 3))
@@ -143,12 +220,20 @@ def detect(site: dict, domain: str, search_keywords: list[dict] | None = None) -
         covered |= {k, *k.split()}
     keywords = keywords[:10]
 
-    searches: list[str] = []
-    if label:
-        searches = [label, f"buy {label} online", f"best {label} uk"]
-    for k in keywords:
-        if k != label and len(searches) < 5 and " " in k:
-            searches.append(k)
+    # What the shop sells, as searches: product kinds from its catalogue, then phrases from its own headings.
+    phrases = product_phrases(catalogue or products, brand)
+    for text in (site.get("h1"), title):
+        for ph in _list_phrases(text):
+            words = [w for w in _tokens(ph) if w not in brand]
+            if words and len(words) >= 2:
+                phrases.append(" ".join(words))
+    if not phrases:
+        phrases = [k for k in keywords if " " in k][:5]
+    phrases = _dedupe_phrases(phrases)[:15]
+    if phrases:
+        label = phrases[0]  # "padel rackets" says more than "padel" or "training"
+
+    searches = _dedupe_phrases(phrases[:4] + [k for k in keywords if " " in k])[:5]
     prompts = []
     if label:
         prompts = [
@@ -165,6 +250,7 @@ def detect(site: dict, domain: str, search_keywords: list[dict] | None = None) -
         "terms": top_uni,  # word stems, for comparing stores
         "brand_words": sorted(brand),
         "seed_searches": searches,
+        "product_phrases": phrases,
         "ai_prompts": prompts,
     }
 

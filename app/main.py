@@ -208,6 +208,65 @@ def watch(request: Request, token: str, email: str = Form("")):
     return _send_login_link(request, email, next_report=token)
 
 
+MAX_COMPETITORS_EDIT = 6
+
+
+def _can_edit_report(request: Request, rep: dict) -> bool:
+    """The person who ran the report: its signed-in owner, or the same visitor (by IP) for a report made signed out."""
+    user = current_user(request)
+    if rep.get("user_id"):
+        return bool(user and user["id"] == rep["user_id"])
+    return bool(rep.get("client_ip")) and rep.get("client_ip") == security.client_ip(request)
+
+
+@app.post("/r/{token}/competitors")
+def edit_competitors(request: Request, token: str, keep: list[str] = Form([]), add: list[str] = Form([]),
+                     extra: str = Form("")):
+    """The owner confirms, removes or adds competitors; the report is rebuilt with exactly that list.
+
+    Search data for sites already looked at is cached, so this mostly costs the new competitors' lookups.
+    It updates the same report rather than starting a new one, so it doesn't use up a monthly report."""
+    rep = db.get_report(token)
+    if rep is None or rep["status"] != "done" or not rep["data"]:
+        raise HTTPException(404)
+    if not _can_edit_report(request, rep):
+        return message(request, "Only the person who ran this report can change its competitors",
+                       "Run your own free report to pick your competitors.", "/", "Get my report", 403)
+    if not security.allow("analyse_ip", security.client_ip(request)):
+        return message(request, "Too many changes", "Please try again in a little while.", f"/r/{token}", "Back to the report", 429)
+    data = rep["data"]
+    own = data.get("domain") or crawler.domain_of(rep["url"])
+    before = [c["domain"] for c in data.get("competitors") or []]
+    known_urls = {c["domain"]: c.get("url") for c in data.get("competitors") or [] if c.get("url")}
+    chosen: dict[str, str] = {}  # domain -> address to read
+    bad: list[str] = []
+    for raw in list(keep) + list(add) + [x for x in extra.replace(",", "\n").splitlines()]:
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            url = crawler.normalise_url(known_urls.get(raw) or raw)
+        except ValueError:
+            bad.append(raw[:60])
+            continue
+        d = crawler.domain_of(url)
+        if d and d != own and d not in chosen:
+            chosen[d] = url
+    if bad:
+        return message(request, "Some addresses didn't look right",
+                       "These don't look like website addresses: " + ", ".join(bad) + ". Go back and check them.",
+                       f"/r/{token}#competitors-edit", "Back to the report", 400)
+    if not chosen:
+        return message(request, "Pick at least one competitor",
+                       "Tick a competitor to keep, or type a website address.", f"/r/{token}#competitors-edit", "Back to the report", 400)
+    chosen = dict(list(chosen.items())[:MAX_COMPETITORS_EDIT])
+    removed = sorted((set(before) | set(data.get("removed_competitors") or [])) - set(chosen))
+    db.update_report(token, status="running", progress="Starting", error=None)
+    tasks.enqueue("analysis", {"token": token, "url": rep["url"], "manual": list(chosen.values()),
+                               "removed": removed, "confirmed": True}, max_attempts=1, priority=tasks.INTERACTIVE)
+    return RedirectResponse(f"/r/{token}", status_code=303)
+
+
 def _adopt_report(user_id: int, token: str) -> None:
     """Save the report's site as the user's store and its competitors as watched competitors."""
     rep = db.get_report(token)

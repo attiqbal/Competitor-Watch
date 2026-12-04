@@ -168,6 +168,37 @@ def clean_domain(value: str | None) -> str:
     return v[4:] if v.startswith("www.") else v
 
 
+GOOGLE_HOSTS = {"google.com", "google.co.uk"}
+_DOMAIN_LIKE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+
+
+def _is_google(domain: str) -> bool:
+    return domain in GOOGLE_HOSTS or domain.startswith("google.") or domain.endswith(".google.com")
+
+
+def result_site(item: dict) -> tuple[str, str | None]:
+    """(domain, url) of one Google result.
+
+    Google now sends result links through google.com/goto redirects, and DataForSEO passes those on: the
+    item's domain and url say google.com. The real site is still in the breadcrumb
+    ("https://padelmarket.com › blogs") or the website name. Returns ("", None) when it can't be told."""
+    domain = clean_domain(item.get("domain") or item.get("url"))
+    url = item.get("url")
+    if domain and not _is_google(domain):
+        return domain, url
+    crumb = (item.get("breadcrumb") or "").strip()
+    if crumb.startswith("http"):
+        base = crumb.split()[0].rstrip("›·").strip()
+        d = clean_domain(base)
+        if d and not _is_google(d):
+            return d, base  # the breadcrumb's path is display text, not a real path, so link the site itself
+    for name in (item.get("website_name"), item.get("source")):
+        d = clean_domain(name)
+        if d and _DOMAIN_LIKE.match(d) and not _is_google(d):
+            return d, f"https://{d}"
+    return "", None
+
+
 def _organic(metrics: dict | None) -> dict:
     o = ((metrics or {}).get("organic")) or {}
     out = {"traffic": round(o.get("etv") or 0), "keywords": o.get("count") or 0}
@@ -221,6 +252,35 @@ def competitors(domain: str, limit: int = 30) -> list[dict]:
             **_organic(it.get("full_domain_metrics")),
             "shared_keywords": it.get("intersections") or 0,
             "avg_position": round(it.get("avg_position") or 0, 1) or None,
+        })
+    return out
+
+
+def serp_competitors(keywords: list[str], limit: int = 100) -> list[dict]:
+    """Sites that rank for a list of searches (up to 200), from DataForSEO Labs' stored Google results.
+
+    One cheap call instead of one live search per keyword, so discovery can look at every product search a
+    shop cares about, even when the shop itself ranks for none of them yet."""
+    kws = list(dict.fromkeys(k.strip().lower() for k in keywords if k and k.strip()))[:200]
+    if not kws:
+        return []
+    res = call(
+        "dataforseo_labs/google/serp_competitors/live",
+        {"keywords": kws, **location(), "item_types": ["organic"], "include_subdomains": True, "limit": limit},
+    )
+    out = []
+    for it in res.get("items") or []:
+        d = clean_domain(it.get("domain"))
+        if not d or _is_google(d):
+            continue
+        positions = it.get("keywords_positions") or {}
+        out.append({
+            "domain": d,
+            "keywords_count": it.get("keywords_count") or len(positions),
+            "avg_position": it.get("avg_position"),
+            "visibility": it.get("visibility") or 0,
+            "etv_on_keywords": round(it.get("etv") or 0),
+            "positions": {k: min(v) if isinstance(v, list) and v else v for k, v in positions.items()},
         })
     return out
 
@@ -323,9 +383,12 @@ def serp(keyword: str, depth: int = 20) -> dict:
     for it in res.get("items") or []:
         kind = it.get("type")
         if kind == "organic":
+            site, link = result_site(it)
+            if not site:
+                continue
             organic.append({
-                "domain": clean_domain(it.get("domain") or it.get("url")),
-                "url": it.get("url"),
+                "domain": site,
+                "url": link,
                 "rank": it.get("rank_group"),
                 "title": it.get("title"),
             })
@@ -334,7 +397,7 @@ def serp(keyword: str, depth: int = 20) -> dict:
             overview_text.append(text)
             overview_refs += refs
         elif kind in ("popular_products", "shopping", "paid"):
-            shopping.append({"type": kind, "domain": clean_domain(it.get("domain") or it.get("url")), "title": it.get("title")})
+            shopping.append({"type": kind, "domain": result_site(it)[0], "title": it.get("title")})
     return {
         "keyword": keyword,
         "organic": organic,
@@ -349,7 +412,8 @@ def _overview_parts(item: dict) -> tuple[str, list[dict]]:
     text = item.get("markdown") or "\n".join(texts)
     refs = []
     for ref in (item.get("references") or []) + [r for sub in item.get("items") or [] for r in sub.get("references") or []]:
-        refs.append({"domain": clean_domain(ref.get("domain") or ref.get("url")), "url": ref.get("url"), "title": ref.get("title") or ref.get("source")})
+        site, link = result_site(ref)
+        refs.append({"domain": site, "url": link, "title": ref.get("title") or ref.get("source")})
     return text or "", refs
 
 
