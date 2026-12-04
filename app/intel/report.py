@@ -11,6 +11,7 @@ Every outside call is optional and fails soft: the report says what it couldn't 
 from __future__ import annotations
 
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
@@ -211,24 +212,40 @@ def rank_gaps(gaps: list[dict], limit: int = 15) -> list[dict]:
 
 
 def _seo_scores(me: dict, competitors: list[dict]) -> None:
-    """Per-site SEO audit score, when the SEO audit engine (app.seo.audit_site) is available."""
+    """Run the SEO audit engine (app.seo.audit_site) on your site and each competitor.
+
+    Stores a compact copy of the audit as c["seo_audit"], which the report page
+    (app/report_view.py) shows as the SEO health score, category scores and fixes,
+    and the plain number as c["seo_score"]."""
     try:
-        from app import seo
+        from app.seo import audit as seo_audit
     except Exception:  # noqa: BLE001
         return
-    audit = getattr(seo, "audit_site", None)
-    if audit is None:
-        return
+    vitals_on = bool(os.environ.get("PAGESPEED_API_KEY"))  # without a key Google's shared quota is usually used up
 
     def one(c: dict) -> None:
+        is_you = c is me
         try:
-            res = audit(c.get("url") or f"https://{c['domain']}", with_vitals=False)
+            res = seo_audit.audit_site(
+                c.get("url") or f"https://{c['domain']}",
+                with_vitals=is_you and vitals_on, check_links=is_you,
+            )
         except Exception as exc:  # noqa: BLE001
             log.info("SEO audit failed for %s: %s", c["domain"], exc)
             return
-        score = res.get("score") if isinstance(res, dict) else getattr(res, "score", None)
-        if isinstance(score, (int, float)):
-            c["seo_score"] = int(score)
+        if not isinstance(res, dict) or not isinstance(res.get("score"), (int, float)):
+            return
+        if not any(200 <= (p.get("status") or 0) < 300 for p in res.get("pages") or []):
+            log.info("SEO audit skipped for %s: no page could be read", c["domain"])
+            return  # a site we couldn't open would get a misleading score
+        c["seo_score"] = int(res["score"])
+        keep = ("url", "rule_version", "score", "grade", "category_scores", "counts", "vitals", "rules_checked", "top_issues")
+        compact = {k: res.get(k) for k in keep}
+        compact["source"] = "full"
+        compact["pages"] = [{"url": p.get("url"), "type": p.get("type"), "score": p.get("score")} for p in res.get("pages") or []]
+        # Your own audit keeps every finding (the report lists fixes); competitors keep the top issues only.
+        compact["findings"] = res.get("findings") if is_you else res.get("top_issues")
+        c["seo_audit"] = compact
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(one, [me] + competitors))

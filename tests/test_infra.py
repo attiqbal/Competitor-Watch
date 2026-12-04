@@ -318,3 +318,22 @@ def test_seo_html_audit_is_rate_limited(client, monkeypatch):
     assert client.post("/api/seo/audit", json=body).status_code == 200
     assert client.post("/api/seo/audit", json=body).status_code == 200
     assert client.post("/api/seo/audit", json=body).status_code == 429
+
+
+# ---------- report uses the full SEO audit engine ----------
+
+def test_report_attaches_full_seo_audit(shop):
+    from app.intel import report as intel_report
+
+    shop.set_product("lavender", "Lavender Candle", "20.00")
+    me = {"domain": "acme", "url": shop.url}
+    gone = {"domain": "gone.invalid", "url": "https://gone.invalid"}
+    intel_report._seo_scores(me, [gone])
+    assert me["seo_audit"]["source"] == "full" and me["seo_audit"]["rule_version"]
+    assert isinstance(me["seo_score"], int) and me["seo_audit"]["findings"]
+    assert "seo_audit" not in gone  # unreachable sites get no score rather than a misleading one
+
+    from app import report_view
+
+    audit = report_view.audit_for(me)
+    assert audit["source"] == "full" and audit["score"] == me["seo_score"]
