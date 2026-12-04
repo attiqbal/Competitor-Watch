@@ -299,3 +299,34 @@ def test_page_refused_twice_is_tried_again_later(site, monkeypatch):
     site.hits["/pricing"] = -2
     out = audit.audit_site(site.url, pages=[site.url + "/", site.url + "/pricing"], with_vitals=False, delay=0)
     assert out["pages"][1]["checked"] and not out["unchecked_pages"] and site.hits["/pricing"] >= 2
+
+
+def test_shop_with_refused_product_pages_is_marked_partial(monkeypatch):
+    from tests.conftest import FakeShop
+    for k, v in (("MAX_RETRY_WAIT", 0.01), ("SLOWDOWN_DELAY", 0), ("RETRY_LATER", 0)):
+        monkeypatch.setattr(audit, k, v)
+    config.CRAWL_DELAY_SECONDS = 0
+    shop = FakeShop()
+    for h in ("a", "b", "c", "d"):
+        shop.set_product(h, h.upper(), "10.00")
+    try:
+        # product pages answer 429, like teamsupply.uk did for our crawler
+        monkeypatch.setattr(audit.Site, "get", _status_429_for_products(audit.Site.get))
+        out = audit.audit_site(shop.url, with_vitals=False, delay=0)
+    finally:
+        shop.close()
+    assert out["partial"] and out["missing_page_types"] == ["product"]
+    assert len([p for p in out["pages"] if p["type"] == "product"]) == 3  # sample + 2 spares tried
+    from app import report_view
+    v = report_view.build({"domain": "x", "you": {"domain": "x", "seo_audit": out}})
+    assert v["audit"]["partial"] and v["audit"]["missing_types"] == ["product"]
+
+
+def _status_429_for_products(real_get):
+    import httpx
+
+    def get(self, url, retries=2, **kw):
+        if "/products/" in url:
+            return httpx.Response(429, request=httpx.Request("GET", url), headers={"retry-after": "0"}, text="slow down")
+        return real_get(self, url, retries=retries, **kw)
+    return get

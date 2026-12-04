@@ -35,11 +35,6 @@ RETRY_LATER = 30.0       # minimum wait before one last try at refused pages; a 
 MAX_RETRY_LATER = 90.0
 LINK_BUDGET = 20         # most internal links checked per site audit (each is a request; shops rate-limit hard)
 MAX_RETRY_WAIT = 15.0
-try:
-    import h2  # noqa: F401  (httpx's optional HTTP/2 support)
-    _HTTP2 = True
-except ImportError:
-    _HTTP2 = False
 BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 
 
@@ -52,7 +47,7 @@ class Site:
         self.delay = config.CRAWL_DELAY_SECONDS if delay is None else delay
         self.client = client or httpx.Client(
             headers={"User-Agent": config.USER_AGENT, "Accept": BROWSER_ACCEPT, "Accept-Language": "en-GB,en;q=0.8"},
-            follow_redirects=True, timeout=20, http2=_HTTP2,
+            follow_redirects=True, timeout=20,
         )
         self._last = 0.0
         self._robots: RobotFileParser | None = None
@@ -514,6 +509,17 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
                 t = results[i]["requested_url"]
                 results[i] = audit_page(t, check_links=False, site=site, key_page=t in key_pages, site_kind=kind, **context)
 
+        # A shop whose sample product page was refused: try up to two other products from the sitemap, so
+        # product checks (Product data, prices) aren't silently missing from the score.
+        if kind == "shop" and not pages and not any(r.get("checked") and r["type"] == "product" for r in results):
+            tried = {r["requested_url"] for r in results}
+            spare = [u for u in site.sitemap if ("/products/" in u or "/product/" in u) and u not in tried][:2]
+            for u in spare:
+                r = audit_page(u, check_links=False, site=site, site_kind=kind, **context)
+                results.append(r)
+                if r.get("checked"):
+                    break
+
         facts = [r.pop("_facts") for r in results]
         checked = [(r, f) for r, f in zip(results, facts) if r.get("checked")]
         if check_links:
@@ -547,7 +553,9 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
         overall = round(sum(r["score"] for r, _f in checked) / len(checked)) if checked else 0
         counts = {s: sum(1 for x in all_findings if x["severity"] == s) for s in SEVERITY_ORDER}
         platform = next((f.platform for f in facts if f.status == 200), "other")
-        unchecked = [{"url": r["url"], "status": r["status"], "note": r.get("note")} for r in results if not r.get("checked")]
+        unchecked = [{"url": r["url"], "status": r["status"], "type": r["type"], "note": r.get("note")} for r in results if not r.get("checked")]
+        missing_types = sorted({u["type"] for u in unchecked} - {r["type"] for r, _f in checked})
+        partial = bool(missing_types) or not checked
         return {
             "url": site.base,
             "rule_version": rules.RULE_VERSION,
@@ -555,6 +563,9 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
             "platform": platform,
             "score": overall,
             "grade": grade(overall),
+            # partial: a kind of page (e.g. every product page) couldn't be read, so its checks aren't in the score
+            "partial": partial,
+            "missing_page_types": missing_types,
             "category_scores": category_scores,
             "counts": counts,
             "pages": results,

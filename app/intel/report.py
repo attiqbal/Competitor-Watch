@@ -240,7 +240,7 @@ def _seo_scores(me: dict, competitors: list[dict]) -> None:
             return  # a site we couldn't open would get a misleading score
         c["seo_score"] = int(res["score"])
         keep = ("url", "rule_version", "score", "grade", "category_scores", "counts", "vitals", "rules_checked", "top_issues",
-                "site_kind", "platform", "unchecked_pages")
+                "site_kind", "platform", "unchecked_pages", "partial", "missing_page_types")
         compact = {k: res.get(k) for k in keep}
         compact["source"] = "full"
         compact["pages"] = [{"url": p.get("url"), "type": p.get("type"), "score": p.get("score")} for p in res.get("pages") or []]
