@@ -40,6 +40,24 @@
   </div>
   {% endfor %}
 
+  {% if ai_answers and ai_answers.answers %}
+  <div style="border:1px solid #e5e7eb;border-radius:8px;padding:16px;margin:18px 0">
+    <h2 style="font-size:18px;margin:0 0 6px">Do AI assistants recommend you?</h2>
+    <p style="margin:6px 0;line-height:1.5;font-size:14px">We asked {{ ai_answers.engines|join(", ") }} your buyers' questions ({{ ai_answers.answers }} answers, {{ ai_answers.run_at[:10] }}).
+      {% if ai_answers.you %}You were named or linked in <b>{{ ai_answers.you.mentions }}</b> ({{ ai_answers.you.share_pct }}%){% if ai_answers.you.change is not none %}, {% if ai_answers.you.change > 0 %}up {{ ai_answers.you.change }} points{% elif ai_answers.you.change < 0 %}down {{ -ai_answers.you.change }} points{% else %}the same as{% endif %} {% if ai_answers.you.change != 0 %}on{% endif %} last week{% endif %}.{% endif %}</p>
+    <table style="width:100%;border-collapse:collapse;font-size:14px;margin:8px 0">
+      {% for s in ai_answers.share %}<tr style="{{ 'font-weight:bold' if s.is_you }}"><td style="padding:3px 0">{{ s.domain }}{% if s.is_you %} (you){% endif %}</td><td style="text-align:right;padding:3px 0">{{ s.share_pct }}%</td><td style="text-align:right;padding:3px 0;color:#6b7280;width:70px">{% if s.change %}{{ "%+d"|format(s.change) }} pts{% endif %}</td></tr>{% endfor %}
+    </table>
+    {% if ai_answers.won %}<p style="margin:6px 0;font-size:14px">New this week, you were recommended for: {% for q in ai_answers.won %}"{{ q }}"{{ "; " if not loop.last }}{% endfor %}.</p>{% endif %}
+    {% if ai_answers.lost %}<p style="margin:6px 0;font-size:14px">No longer recommended for: {% for q in ai_answers.lost %}"{{ q }}"{{ "; " if not loop.last }}{% endfor %}.</p>{% endif %}
+    {% if ai_answers.named_elsewhere %}<p style="margin:6px 0;font-size:14px;color:#374151">Brands AI recommended most: {% for b in ai_answers.named_elsewhere %}{{ b.brand }} ({{ b.answers }}){{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+    {% if ai_answers.advice %}
+    <h3 style="font-size:14px;margin:12px 0 4px">How to get mentioned</h3>
+    <ul style="margin:0;padding-left:18px;line-height:1.5;font-size:14px">{% for a in ai_answers.advice %}<li><b>{{ a.title }}.</b> {{ a.detail }}</li>{% endfor %}</ul>
+    {% endif %}
+  </div>
+  {% endif %}
+
   {% if quiet %}<p style="color:#6b7280;font-size:14px">No changes this week from: {{ quiet|join(", ") }}.</p>{% endif %}
 
   <p style="margin-top:24px"><a href="{{ app_url }}/dashboard" style="background:#2563eb;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Open your dashboard</a></p>

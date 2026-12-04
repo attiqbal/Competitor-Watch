@@ -74,6 +74,36 @@
         </div>
       </section>
       {% endif %}
+
+      <section class="card" id="ai">
+        <div class="card-head"><div><h2>Do AI assistants recommend you?</h2><p>{% if ai_answers %}{{ ai_answers.engines|join(", ") }} · {{ ai_answers.answers }} answers · {{ ai_answers.run_at[:10] }}{% elif ai_limit %}We ask {{ ai_limit }} buyer questions every week, the night before your digest.{% else %}Weekly tracking starts on the Starter plan; your report shows a one-off check.{% endif %}</p></div>
+          {% if ai_limit %}<form class="right" method="post" action="/ai-check-now" data-loading><button class="btn btn-sm btn-ghost" type="submit" {% if not ai_questions %}disabled{% endif %}>{{ icon("refresh", 14) }} Ask now</button></form>{% endif %}</div>
+        {% if ai_answers %}
+          {% for s in ai_answers.share %}
+          <div class="share-row {{ 'you' if s.is_you }}"><span>{{ s.domain }}{% if s.is_you %} <span class="badge you">You</span>{% endif %}</span><div class="bar"><i style="width:{{ s.bar }}%"></i></div><span class="r num">{{ s.share_pct }}%{% if s.change %} <small class="{{ 'good' if s.change > 0 else 'bad' }}">{{ "%+d"|format(s.change) }}</small>{% endif %}</span></div>
+          {% endfor %}
+          {% if ai_answers.trend|length > 1 %}<p class="muted small" style="margin:10px 0 0">Your share by week: {% for t in ai_answers.trend %}{{ t.share_pct }}%{{ " → " if not loop.last }}{% endfor %}</p>{% endif %}
+          {% if ai_answers.won %}<p class="small" style="margin:8px 0 0">New: recommended for {% for q in ai_answers.won %}"{{ q }}"{{ "; " if not loop.last }}{% endfor %}.</p>{% endif %}
+          {% if ai_answers.lost %}<p class="small" style="margin:8px 0 0">Lost: no longer recommended for {% for q in ai_answers.lost %}"{{ q }}"{{ "; " if not loop.last }}{% endfor %}.</p>{% endif %}
+          {% if ai_answers.named_elsewhere %}<p class="muted small" style="margin:8px 0 0">Brands AI recommended most: {% for b in ai_answers.named_elsewhere %}<b>{{ b.brand }}</b> ({{ b.answers }}){{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+          {% if ai_answers.advice %}
+          <h3 style="margin:16px 0 4px;font-size:14px">How to get mentioned</h3>
+          <ul class="list-plain">{% for a in ai_answers.advice %}<li style="display:block"><b>{{ a.title }}.</b> <span class="small">{{ a.detail }}</span></li>{% endfor %}</ul>
+          {% endif %}
+        {% endif %}
+        <details style="margin-top:14px" {% if not ai_questions %}open{% endif %}>
+          <summary class="small"><b>Your buyer questions</b> ({{ ai_questions|length }}{% if ai_limit %} of {{ ai_limit }}{% endif %})</summary>
+          {% if ai_questions or ai_limit %}
+          <form method="post" action="/ai-questions" style="margin-top:8px">
+            <textarea name="questions" rows="{{ [ai_questions|length + 1, 4]|max }}" style="width:100%" aria-label="Buyer questions, one per line" placeholder="One question per line, the way a buyer would ask ChatGPT">{% for q in ai_questions %}{{ q.text }}
+{% endfor %}</textarea>
+            <p class="muted tiny" style="margin:4px 0 8px">One per line. Write them the way a buyer would ask, without your shop's name, so we see whether AI recommends you unprompted.</p>
+            <button class="btn btn-sm" type="submit">Save questions</button>
+          </form>
+          <form method="post" action="/ai-questions/reset" style="margin-top:6px"><button class="btn-link small" type="submit">Reset to suggested questions</button></form>
+          {% else %}<p class="muted small" style="margin:8px 0 0">Run a report on your site and we'll suggest the questions your buyers ask.</p>{% endif %}
+        </details>
+      </section>
     </div>
 
     <div>

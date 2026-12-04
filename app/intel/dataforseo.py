@@ -349,8 +349,40 @@ def _overview_parts(item: dict) -> tuple[str, list[dict]]:
     text = item.get("markdown") or "\n".join(texts)
     refs = []
     for ref in (item.get("references") or []) + [r for sub in item.get("items") or [] for r in sub.get("references") or []]:
-        refs.append({"domain": clean_domain(ref.get("domain") or ref.get("url")), "url": ref.get("url"), "title": ref.get("title") or ref.get("source")})
+        link = real_link(ref.get("url"))
+        domain = clean_domain(link) if link else ""
+        if not domain or _is_google(domain):
+            domain = clean_domain(ref.get("domain"))
+        if _is_google(domain):
+            domain = ""  # a link back to Google search says nothing about who was cited
+        refs.append({"domain": domain, "url": link or ref.get("url"), "title": ref.get("title"), "source": ref.get("source")})
     return text or "", refs
+
+
+_GOOGLE = re.compile(r"(^|\.)(google\.[a-z.]+|googleusercontent\.com|vertexaisearch\.cloud\.google\.com|gstatic\.com)$")
+
+
+def _is_google(domain: str) -> bool:
+    return bool(_GOOGLE.search(domain or ""))
+
+
+def real_link(url: str | None) -> str | None:
+    """The site a link really points to. Google wraps some links in redirects (google.com/url?url=...,
+    /search?q=...); those are unwrapped, and links that stay on Google (a search page, a grounding
+    redirect) return None, because they say nothing about which site was cited."""
+    if not url:
+        return None
+    parsed = urlparse(url)
+    if not _is_google(clean_domain(parsed.netloc)):
+        return url
+    from urllib.parse import parse_qs
+
+    q = parse_qs(parsed.query)
+    for key in ("url", "q", "u"):
+        for v in q.get(key) or []:
+            if v.startswith("http") and not _is_google(clean_domain(v)):
+                return v
+    return None
 
 
 def ai_mode(keyword: str) -> dict:
@@ -366,19 +398,82 @@ def ai_mode(keyword: str) -> dict:
 
 
 LLM_ENGINES = {
-    "chatgpt": ("ai_optimization/chat_gpt/llm_responses/live", "gpt-4.1-mini"),
-    "gemini": ("ai_optimization/gemini/llm_responses/live", "gemini-2.5-flash"),
+    "chatgpt": "ai_optimization/chat_gpt/llm_responses",
+    "gemini": "ai_optimization/gemini/llm_responses",
 }
+# Preferred models, cheapest good one first. DataForSEO retires model names (the live run on 2026-12-04 got
+# "Invalid Field: 'model_name'" for gemini-2.5-flash), so the real list is read from its free models endpoint.
+MODEL_PREFERENCE = {
+    "chatgpt": [r"^gpt-4\.1-mini$", r"^gpt-4o-mini$", r"^gpt-5(\.\d+)?-mini$", r"mini"],
+    "gemini": [r"^gemini-[\d.]+-flash$", r"^gemini-[\d.]+-flash(-latest)?$", r"flash(?!.*lite)", r"flash"],
+}
+DEFAULT_MODELS = {"chatgpt": "gpt-4.1-mini", "gemini": "gemini-2.5-flash"}
+MODELS_TTL = timedelta(days=7)
+
+
+def _version_key(name: str) -> tuple:
+    return tuple(int(n) for n in re.findall(r"\d+", name)[:3])
+
+
+def llm_models(engine: str) -> list[dict]:
+    """[{model_name, web_search_supported}] from DataForSEO's free models list (cached for a week)."""
+    if mode() not in ("live", "sandbox"):
+        return []
+    path = f"{LLM_ENGINES[engine]}/models"
+    key = _key(f"{mode()}:{path}", {})
+    cached = store.cache_get(key, MODELS_TTL)
+    if cached is not None:
+        return cached.get("models") or []
+    base = "https://sandbox.dataforseo.com/v3" if mode() == "sandbox" else "https://api.dataforseo.com/v3"
+    resp = httpx.get(f"{base}/{path}", auth=(config.DATAFORSEO_LOGIN, config.DATAFORSEO_PASSWORD), timeout=60)
+    resp.raise_for_status()
+    task = (resp.json().get("tasks") or [{}])[0]
+    models = [{"model_name": r.get("model_name"), "web_search_supported": r.get("web_search_supported")}
+              for r in task.get("result") or [] if r.get("model_name")]
+    store.cache_put(key, path, {"models": models})
+    return models
+
+
+def pick_model(engine: str, refresh: bool = False) -> str:
+    """DATAFORSEO_<ENGINE>_MODEL if set, else the preferred model DataForSEO lists today (with web search)."""
+    configured = config.env(f"DATAFORSEO_{engine.upper()}_MODEL")
+    if configured and not refresh:
+        return configured
+    try:
+        if refresh:
+            store.cache_delete(_key(f"{mode()}:{LLM_ENGINES[engine]}/models", {}))
+        models = [m["model_name"] for m in llm_models(engine) if m.get("web_search_supported") is not False]
+    except Exception as exc:  # noqa: BLE001
+        log.info("Could not read %s models: %s", engine, exc)
+        models = []
+    for pattern in MODEL_PREFERENCE[engine]:
+        hits = [m for m in models if re.search(pattern, m) and "preview" not in m]
+        if hits:
+            return sorted(hits, key=_version_key)[-1]
+    return DEFAULT_MODELS[engine]
 
 
 def llm_answer(engine: str, prompt: str) -> dict:
-    """Ask ChatGPT or Gemini (with web search on, as a shopper would) and return text + cited sites."""
-    path, default_model = LLM_ENGINES[engine]
-    model = config.env(f"DATAFORSEO_{engine.upper()}_MODEL", default_model)
-    task = {"user_prompt": prompt, "model_name": model, "web_search": True, "max_output_tokens": 1000}
+    """Ask ChatGPT or Gemini (with web search on, as a shopper would) and return text, cited sites,
+    and the searches the model ran (fan-out queries)."""
+    model = pick_model(engine)
+    try:
+        return _llm_answer(engine, prompt, model)
+    except DataForSEOError as exc:
+        if "model_name" not in str(exc) or mode() == "demo":
+            raise
+        better = pick_model(engine, refresh=True)
+        if better == model:
+            raise
+        log.info("%s model %s rejected, retrying with %s", engine, model, better)
+        return _llm_answer(engine, prompt, better)
+
+
+def _llm_answer(engine: str, prompt: str, model: str) -> dict:
+    task = {"user_prompt": prompt[:500], "model_name": model, "web_search": True, "max_output_tokens": 1200}
     if engine == "chatgpt":
         task["web_search_country_iso_code"] = config.env("DATAFORSEO_COUNTRY", "GB")
-    res = call(path, task, ttl=LIVE_TTL)
+    res = call(f"{LLM_ENGINES[engine]}/live", task, ttl=LIVE_TTL)
     text, refs = [], []
     for it in res.get("items") or []:
         if it.get("type") not in (None, "message"):
@@ -389,9 +484,11 @@ def llm_answer(engine: str, prompt: str) -> dict:
             if sec.get("text"):
                 text.append(sec["text"])
             for ann in sec.get("annotations") or []:
-                link = ann.get("direct_url") or ann.get("url")  # Gemini's url is a Google redirect
-                refs.append({"domain": clean_domain(link), "url": link, "title": ann.get("title")})
-    return {"text": "\n".join(text), "references": _dedupe(refs)}
+                link = real_link(ann.get("direct_url") or ann.get("url"))  # Gemini's url is a Google redirect
+                if link:
+                    refs.append({"domain": clean_domain(link), "url": link, "title": ann.get("title")})
+    return {"text": "\n".join(text), "references": _dedupe(refs), "model": res.get("model_name") or model,
+            "fan_out": [q for q in res.get("fan_out_queries") or [] if isinstance(q, str)][:8]}
 
 
 def _dedupe(refs: list[dict]) -> list[dict]:

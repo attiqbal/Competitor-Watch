@@ -362,19 +362,27 @@
   {# ---------- AI answers ---------- #}
   {% if v.ai %}
   <section class="card report-section" id="ai">
-    <div class="card-head"><div><h2>Do AI assistants recommend you?</h2><p>We asked {{ v.ai.engines|join(", ") if v.ai.engines else "AI assistants" }} the questions shoppers ask. This is how often each shop came up.</p></div></div>
+    <div class="card-head"><div><h2>Do AI assistants recommend you?</h2><p>We asked {{ v.ai.engines|join(", ") if v.ai.engines else "AI assistants" }} the questions your buyers ask{% if v.ai.answers_checked %} ({{ v.ai.answers_checked }} answers){% endif %}. This is how often each site was named or linked.</p></div></div>
     {% for s in v.ai.share %}
     <div class="share-row {{ 'you' if s.is_you }}"><span>{{ s.domain }}{% if s.is_you %} <span class="badge you">You</span>{% endif %}</span><div class="bar"><i style="width:{{ s.bar }}%"></i></div><span class="r num">{{ (s.share_pct or 0)|round|int }}%</span></div>
     {% endfor %}
     {% if v.ai.prompts %}
-    <h3 style="margin:22px 0 4px;font-size:15px">Example questions</h3>
+    <h3 style="margin:22px 0 4px;font-size:15px">The questions we asked</h3>
     {% for p in v.ai.prompts %}
     <div class="prompt"><q>{{ p.prompt }}</q><br>
-      {% for e in p.engines %}<span class="engine {{ 'yes' if e.you }}"><i></i>{{ e.name }}: {{ "mentions you" if e.you else ("names " ~ (e.mentioned[:2]|join(", ")) if e.mentioned else "names nobody here") }}</span>{% endfor %}
+      {% for e in p.engines %}<span class="engine {{ 'yes' if e.you }}"><i></i>{{ e.name }}: {% if not e.shown %}no AI answer shown{% elif e.you %}mentions you{% elif e.mentioned %}names {{ e.mentioned[:2]|join(", ") }}{% elif e.brands %}recommends {{ e.brands[:3]|join(", ") }}{% else %}names nobody here{% endif %}</span>{% endfor %}
     </div>
     {% endfor %}
     {% endif %}
-    {% if v.ai.elsewhere %}<p class="muted small" style="margin:14px 0 0">Also often named in these answers: {% for e in v.ai.elsewhere %}<b>{{ e.domain }}</b>{% if e.answers %} ({{ e.answers }}){% endif %}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+    {% if v.ai.named_elsewhere %}<p class="muted small" style="margin:14px 0 0">Brands AI recommended most: {% for b in v.ai.named_elsewhere %}<b>{{ b.brand }}</b> ({{ b.answers }}){{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+    {% if v.ai.elsewhere %}<p class="muted small" style="margin:6px 0 0">Sites AI linked to most: {% for e in v.ai.elsewhere %}<b>{{ e.domain }}</b>{% if e.answers %} ({{ e.answers }}){% endif %}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+    {% if v.ai.advice %}
+    <h3 style="margin:22px 0 6px;font-size:15px">How to get mentioned</h3>
+    <ol class="ai-advice" style="margin:0;padding-left:20px;line-height:1.5">
+      {% for a in v.ai.advice %}<li style="margin-bottom:8px"><b>{{ a.title }}.</b> {{ a.detail }} <span class="muted small">{{ a.why }}</span></li>{% endfor %}
+    </ol>
+    {% endif %}
+    {% if v.ai.more_questions %}<p class="muted small" style="margin:14px 0 0">Watch your competitors to track these every week, plus: {% for q in v.ai.more_questions %}"{{ q }}"{{ "; " if not loop.last }}{% endfor %}. You can edit the questions on your dashboard.</p>{% endif %}
   </section>
   {% endif %}
 

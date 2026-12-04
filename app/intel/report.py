@@ -17,13 +17,14 @@ from typing import Callable
 
 from app import crawler
 from app.intel import advice as advice_mod
-from app.intel import dataforseo, discovery, evidence, niche as niche_mod, pricing, visibility
+from app.intel import dataforseo, discovery, evidence, niche as niche_mod, pricing, questions as questions_mod, visibility
 
 log = logging.getLogger(__name__)
 
 MAX_AUTO_COMPETITORS = 5
 MAX_TOTAL_COMPETITORS = 6
 CANDIDATES_TO_READ = 8
+REPORT_AI_QUESTIONS = 3  # each costs about $0.07 across ChatGPT, Gemini and Google; weekly tracking asks more
 
 
 def _profile(url: str, limit: int = 12) -> dict:
@@ -149,13 +150,16 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
             if bl:
                 c["backlinks"] = bl
 
-    # AI answers
-    if search:
-        step("Checking what AI assistants recommend")
-        shops = [{"domain": domain, "brand": visibility.brand_name(domain, my_site.get("title")), "is_you": True}] + [
-            {"domain": c["domain"], "brand": visibility.brand_name(c["domain"], (c.get("site") or {}).get("title"))} for c in competitors
-        ]
-        vis = _soft(notes, "AI-search visibility", visibility.check, shops, niche, serps=found["serps"])
+    # AI answers: the questions buyers would ask, written from what the site actually sells.
+    shops = [{"domain": domain, "brand": visibility.brand_name(domain, my_site.get("title")), "is_you": True}] + [
+        {"domain": c["domain"], "brand": visibility.brand_name(c["domain"], (c.get("site") or {}).get("title"))} for c in competitors
+    ]
+    qs = questions_mod.generate(my_site, domain, niche, search_keywords=search_kws, brand_name=shops[0]["brand"],
+                                competitors=[s["brand"] for s in shops[1:]], limit=6)
+    report["ai_questions"] = qs
+    if search and qs:
+        step("Asking AI assistants your buyers' questions")
+        vis = _soft(notes, "AI-search visibility", visibility.check, shops, [q["text"] for q in qs], max_questions=REPORT_AI_QUESTIONS)
         if vis:
             report["ai_visibility"] = vis
             notes += vis.pop("errors", [])
@@ -179,6 +183,8 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
     niche["price_band"] = niche_mod.price_band(my_median, [(c.get("site") or {}).get("price_median") for c in competitors])
 
     _seo_scores(me, competitors)
+    if report.get("ai_visibility"):
+        report["ai_visibility"]["advice"] = visibility.how_to_get_mentioned(report["ai_visibility"], visibility.aeo_blockers(me.get("seo_audit")))
 
     for c in competitors:
         c.pop("niche", None)  # internal; keep the report small
@@ -254,3 +260,4 @@ def _seo_scores(me: dict, competitors: list[dict]) -> None:
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(one, [me] + competitors))
+
