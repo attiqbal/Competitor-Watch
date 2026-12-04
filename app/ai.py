@@ -14,7 +14,7 @@ from app import config
 log = logging.getLogger(__name__)
 
 SYSTEM = (
-    "You advise small UK Shopify store owners about their online competitors. "
+    "You advise small UK business owners (online shops and service businesses) about their online competitors. "
     "Write in plain British English for a busy shop owner who is not an SEO expert. "
     "Be specific and practical: name the competitor, the product or keyword, and the concrete action. "
     "Only use facts present in the data you are given; if something is an estimate, say so. "
@@ -132,7 +132,7 @@ def _rule_based_advice(report: dict) -> dict:
         improvements.append({
             "title": "Add a meta description to your home page",
             "why": "Google shows it under your link. Without one, Google picks random text and fewer people click.",
-            "how": "In Shopify admin go to Online Store > Preferences and write a 140-155 character description.",
+            "how": "In your site builder's SEO settings (Shopify: Online Store > Preferences), write a 140-155 character description.",
         })
     title = site.get("title") or ""
     if len(title) < 30 or len(title) > 65:

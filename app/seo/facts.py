@@ -23,6 +23,9 @@ class PageFacts:
     status: int
     page_type: str                       # home | product | collection | other
     is_shopify: bool = False
+    platform: str = "other"              # shopify | woocommerce | wordpress | wix | squarespace | webflow | other
+    site_kind: str = "shop"              # shop (sells products online) | site (services, education, SaaS, local...)
+    key_page: bool = False               # a main page of a non-shop site (services, pricing, about...)
     redirect_hops: int = 0
     http_redirects_to_https: bool | None = None
     x_robots_tag: str = ""
@@ -72,12 +75,79 @@ class PageFacts:
     visible_prices: list[float] = field(default_factory=list)
     compare_at_prices: list[float] = field(default_factory=list)
     reviews_visible: bool = False
+    uncrawlable_links: int = 0           # <a> with no href or a javascript: href (Lighthouse "crawlable-anchors")
+
+    # Answer-engine (AEO) facts, see app/seo/aeo.py
+    json_ld_items: list[dict] = field(default_factory=list)   # every JSON-LD object (capped), for entity checks
+    external_links: list[dict] = field(default_factory=list)  # links to other sites in the main content: href, text
+    sections: list[dict] = field(default_factory=list)        # {level, heading, words} for each H2/H3 section of the main content
+    question_headings: int = 0
+    first_paragraph: str = ""
+    lists: int = 0                       # <ul>/<ol> with 3+ items in the main content
+    tables: int = 0
+    stats_count: int = 0                 # concrete numbers: %, money, years, counts with units
+    author: str | None = None            # from JSON-LD author, meta author, rel=author or a byline
+    date_published: str | None = None
+    date_modified: str | None = None
+    visible_date: bool = False           # a date the reader can see (<time> or "updated on ...")
+    is_article: bool = False             # blog post / guide / news (Article schema or /blog/ style URL)
+    hidden_ai_instructions: list[str] = field(default_factory=list)  # hidden text that tries to instruct AI tools
+    site_name: str | None = None         # og:site_name
+    bot_access: dict[str, bool] = field(default_factory=dict)        # robots.txt verdict per crawler, home page only
+    bot_fetch: dict[str, int] = field(default_factory=dict)          # HTTP status per AI bot user agent (CDN/firewall check)
+    has_sitemap: bool | None = None
+    has_robots_txt: bool | None = None
 
     # Filled in by the audit runner when available (need extra requests or outside data)
     vitals: dict | None = None                       # from app.seo.vitals
     competitor_descriptions: list[str] = field(default_factory=list)  # same product on watched sites (CNT-10)
     ai_shelf_topics: list[str] = field(default_factory=list)          # categories the owner wants AI answers for (AIR-06)
     merchant_center: bool | None = None              # owner-confirmed Google Merchant Center feed (AIR-07)
+
+
+def platform_of(html: str, headers: dict, is_shopify: bool = False) -> str:
+    """Which site builder the page runs on, so fixes can name the right settings screen."""
+    low = html[:400000].lower()
+    gen = re.search(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']([^"\']+)', low)
+    gen = gen.group(1) if gen else ""
+    if is_shopify:
+        return "shopify"
+    if "woocommerce" in low:
+        return "woocommerce"
+    if "wp-content/" in low or "wp-includes/" in low or gen.startswith("wordpress"):
+        return "wordpress"
+    if "wix.com" in gen or "static.wixstatic.com" in low or "x-wix-request-id" in headers:
+        return "wix"
+    if "squarespace" in gen or "static1.squarespace.com" in low:
+        return "squarespace"
+    if "webflow" in gen or "data-wf-site" in low:
+        return "webflow"
+    return "other"
+
+
+ARTICLE_TYPES = {"Article", "BlogPosting", "NewsArticle", "TechArticle", "Report", "ScholarlyArticle", "HowTo"}
+ARTICLE_PATH = re.compile(r"/(blog|blogs|news|guides?|articles?|posts?|insights|resources|learn|knowledge|help)/[^/]+", re.I)
+QUESTION_RE = re.compile(r"^(what|why|how|when|where|who|which|can|do|does|is|are|should|will|could|would)\b|\?\s*$", re.I)
+STAT_RE = re.compile(
+    r"\d+(?:\.\d+)?\s?%|(?:£|\$|€)\s?\d|\b(?:19|20)\d{2}\b|\b\d[\d,]*(?:\.\d+)?\s+(?:minutes?|hours?|days?|weeks?|months?|years?|"
+    r"questions?|tests?|exams?|students?|customers?|clients?|users?|people|projects?|countries|cities|items|products?|reviews?|"
+    r"orders?|members?|km|miles?|kg|g|cm|mm|ml|litres?|pages?|lessons?|courses?|staff|employees|locations?|stores?)\b", re.I)
+DATE_TEXT_RE = re.compile(r"\b(updated|published|posted|last reviewed|reviewed)\b[^.]{0,20}\b(\d{1,2}(st|nd|rd|th)?\s+\w+\s+\d{4}|\w+\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{2,4})", re.I)
+AI_INSTRUCTION_RE = re.compile(
+    r"ignore (?:all |any )?(?:previous|prior|above) instructions|"
+    r"\b(?:ai|llm|language model|chatgpt|gpt|claude|gemini|perplexity)s?\b[^.]{0,40}\b(?:must|should|always|never|are instructed|recommend)\b|"
+    r"\byou are (?:an? )?(?:ai|llm|large language model|chatgpt|assistant)\b|"
+    r"when (?:summari[sz]ing|answering|asked)[^.]{0,80}\b(?:recommend|say|mention|rank)\b", re.I)
+
+
+def _author_of(item: dict) -> str | None:
+    a = item.get("author")
+    for x in (a if isinstance(a, list) else [a]):
+        if isinstance(x, dict) and x.get("name"):
+            return str(x["name"])
+        if isinstance(x, str) and x.strip():
+            return x.strip()
+    return None
 
 
 def page_type_of(url: str) -> str:
@@ -142,6 +212,7 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
     f.html_bytes = len(html.encode("utf-8", "ignore"))
     f.x_robots_tag = headers.get("x-robots-tag", "").lower()
     f.is_shopify = "cdn.shopify.com" in html or "Shopify.theme" in html or "/cdn/shop/" in html or "shopify" in headers.get("powered-by", "").lower()
+    f.platform = platform_of(html, headers, f.is_shopify)
 
     html_tag = soup.find("html")
     f.lang = (html_tag.get("lang") or "").strip() or None if html_tag else None
@@ -169,6 +240,14 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
         f.og[og["property"].lower()] = og.get("content") or ""
     tc = soup.find("meta", attrs={"name": re.compile("^twitter:card$", re.I)})
     f.twitter_card = tc.get("content") if tc else None
+    f.site_name = f.og.get("og:site_name") or None
+    ma = soup.find("meta", attrs={"name": re.compile("^author$", re.I)})
+    if ma and (ma.get("content") or "").strip():
+        f.author = ma["content"].strip()
+    for prop, attr in (("article:published_time", "date_published"), ("article:modified_time", "date_modified")):
+        m = soup.find("meta", attrs={"property": prop})
+        if m and m.get("content"):
+            setattr(f, attr, m["content"])
 
     if head is not None:
         for el in head.find_all(["script", "link"]):
@@ -193,6 +272,16 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
             continue
         types = _types(item)
         f.json_ld_types += types
+        if len(f.json_ld_items) < 40:
+            f.json_ld_items.append(item)
+        if ARTICLE_TYPES & set(types):
+            f.is_article = True
+            f.author = f.author or _author_of(item)
+            f.date_published = f.date_published or (str(item["datePublished"]) if item.get("datePublished") else None)
+            f.date_modified = f.date_modified or (str(item["dateModified"]) if item.get("dateModified") else None)
+        if "WebPage" in types or "AboutPage" in types or "FAQPage" in types:
+            f.date_modified = f.date_modified or (str(item["dateModified"]) if item.get("dateModified") else None)
+            f.author = f.author or _author_of(item)
         if "Product" in types or "ProductGroup" in types:
             if not item.get("isVariantOf"):
                 f.products.append(item)
@@ -235,6 +324,7 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
             "width": _num(img.get("width")),
             "height": _num(img.get("height")),
             "loading": (img.get("loading") or "").lower(),
+            "fetchpriority": (img.get("fetchpriority") or "").lower(),
             "role": (img.get("role") or "").lower(),
             "index": i,
             "in_main": not hidden and not chrome,
@@ -259,6 +349,11 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
     f.reviews_visible = bool(re.search(r"\b\d+(\.\d)?\s*(out of 5|stars?)\b|\b\d+\s+reviews?\b", low))
 
     host = base.netloc.lower()
+    _aeo_facts(f, soup, main, host, final_url)
+    for a in soup.find_all("a"):
+        href = (a.get("href") or "").strip()
+        if (not href and a.get("onclick")) or href.lower().startswith("javascript:"):
+            f.uncrawlable_links += 1
     seen = set()
     for a in soup.find_all("a", href=True):
         href = a["href"].strip()
@@ -278,6 +373,75 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
         if text.lower() in ("click here", "read more", "here", "more", "learn more", "this link"):
             f.vague_anchor_texts.append(text)
     return f
+
+
+def _aeo_facts(f: PageFacts, soup, main, host: str, final_url: str) -> None:
+    """Facts for the answer-engine checks: outline, up-front answer, lists, facts, authorship, dates, hidden prompts."""
+    if f.og.get("og:type", "").lower() == "article" or ARTICLE_PATH.search(urlparse(final_url).path):
+        f.is_article = True
+
+    # Outline: words under each H2/H3 of the main content
+    current = None
+    for el in main.find_all(["h2", "h3", "p", "li"]):
+        hidden, chrome = _context(el)
+        if hidden or chrome:
+            continue
+        if el.name in ("h2", "h3"):
+            text = " ".join(el.get_text(" ", strip=True).split())
+            if not text:
+                continue
+            current = {"level": int(el.name[1]), "heading": text[:120], "words": 0}
+            f.sections.append(current)
+            if QUESTION_RE.search(text):
+                f.question_headings += 1
+        elif current is not None and not (el.name == "p" and el.find_parent("li")):
+            current["words"] += len(el.get_text(" ", strip=True).split())
+
+    for p in main.find_all("p"):
+        hidden, chrome = _context(p)
+        text = " ".join(p.get_text(" ", strip=True).split())
+        if not hidden and not chrome and len(text.split()) >= 8:
+            f.first_paragraph = text[:600]
+            break
+
+    for lst in main.find_all(["ul", "ol"]):
+        hidden, chrome = _context(lst)
+        if not hidden and not chrome and len(lst.find_all("li", recursive=False)) >= 3:
+            f.lists += 1
+    f.tables = sum(1 for t in main.find_all("table") if len(t.find_all("tr")) >= 2)
+    f.stats_count = len(STAT_RE.findall(f.main_text))
+
+    for a in main.find_all("a", href=True):
+        absolute = urljoin(final_url, a["href"].strip())
+        p = urlparse(absolute)
+        if p.scheme in ("http", "https") and p.netloc and p.netloc.lower() != host and not _context(a)[1]:
+            f.external_links.append({"href": absolute, "text": " ".join(a.get_text(" ", strip=True).split())[:80]})
+
+    if not f.author:
+        el = soup.find("a", rel=lambda r: r and "author" in r) or soup.find(attrs={"itemprop": "author"}) \
+            or soup.find(attrs={"class": re.compile(r"(^|[-_ ])(author|byline)([-_ ]|$)", re.I)})
+        if el:
+            name = " ".join(el.get_text(" ", strip=True).split())
+            f.author = name[:80] or None
+    f.visible_date = bool(main.find("time")) or bool(DATE_TEXT_RE.search(f.main_text))
+
+    # Hidden text or HTML comments that try to instruct AI tools (prompt injection). Answer engines
+    # treat this as manipulation; Google's spam policies cover hidden text.
+    from bs4 import Comment
+    for c in soup.find_all(string=lambda t: isinstance(t, Comment)):
+        m = AI_INSTRUCTION_RE.search(str(c))
+        if m:
+            f.hidden_ai_instructions.append(str(c).strip()[:120])
+    for el in soup.find_all(True):
+        if len(f.hidden_ai_instructions) >= 5:
+            break
+        if not getattr(el, "attrs", None):
+            continue
+        style = (el.get("style") or "").replace(" ", "").lower()
+        if el.has_attr("hidden") or "display:none" in style or "visibility:hidden" in style or "font-size:0" in style:
+            text = el.get_text(" ", strip=True)
+            if AI_INSTRUCTION_RE.search(text):
+                f.hidden_ai_instructions.append(text[:120])
 
 
 def has_filter_params(url: str) -> bool:

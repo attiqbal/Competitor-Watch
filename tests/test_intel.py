@@ -68,8 +68,11 @@ def test_full_report_on_sample_data(demo):
     you = FakeShop(title="Acme Candles – Hand-poured soy candles")
     you.set_product("lavender", "Lavender Soy Candle", "20.00")
     you.set_product("fig", "Fig Soy Candle", "22.00")
+    you.set_product("snuffer", "Soy Wax Melts Pack", "21.00")
     rival = FakeShop(title="Rival Candles – soy candles")
     rival.set_product("lav", "Lavender Soy Candle 200g", "16.00")
+    rival.set_product("matches", "Soy Candle Wick Trimmer", "17.00")
+    rival.set_product("tray", "Soy Tealight Gift Tin", "15.00")  # 3+ prices needed for a typical price
     try:
         steps = []
         r = report.run(you.url, [rival.url], progress=steps.append)
@@ -101,7 +104,7 @@ def test_full_report_on_sample_data(demo):
     assert any(o["domain"] == "thecandlereview.example" for o in vis["often_cited_elsewhere"])
 
     # Prices: like-for-like match and position.
-    m = r["price_matches"][0]
+    m = next(m for m in r["price_matches"] if m["your_product"] == "Lavender Soy Candle")
     assert (m["your_price"], m["their_price"], m["diff_pct"]) == (20.0, 16.0, -20)
     assert r["competitors"][0]["price_position"]["label"] == "cheaper"
 

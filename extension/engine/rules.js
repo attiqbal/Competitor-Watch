@@ -12,7 +12,7 @@
 (function (root) {
   "use strict";
 
-  const RULE_VERSION = "2026.12.2";
+  const RULE_VERSION = "2026.12.3";
   const CRITICAL = "critical", WARNING = "warning", TIP = "tip", INFO = "info";
   const CATEGORIES = {
     IDX: "Indexability", CNT: "Content", IMG: "Images", LNK: "Links",
@@ -34,7 +34,11 @@
     "CCBot": "Common Crawl (used by many AI models)",
   };
   const RANKABLE = new Set(["home", "product", "collection"]);
-  const LANG_RE = /^(x-default|[a-z]{2,3}(-[A-Za-z]{2}|-\d{3})?)$/i;
+  // BCP 47 tag as hreflang uses it: language, optional script (zh-Hans), optional region (en-GB, es-419).
+  const LANG_RE = /^(x-default|[a-z]{2,3}(-[A-Za-z]{4})?(-[A-Za-z]{2}|-\d{3})?)$/i;
+  // Refused or failed this time (rate limit, bot protection, timeout): reported as unchecked, never as broken.
+  const UNCHECKED_STATUSES = new Set([0, 401, 403, 405, 408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 599]);
+  const FILENAME_ALT = /^(img|dsc|image|photo|untitled)?[_\- ]?\d+(\.(jpe?g|png|webp))?$|\.(jpe?g|png|webp|gif)$/i;
 
   const RULES = [];
   function rule(id, fn) { RULES.push([id, fn]); }
@@ -125,6 +129,8 @@
       rendered_words: (d.text && d.text.words) || 0,
       https: d.security ? d.security.https : true,
       robots_found: !!(d.robotsTxt && d.robotsTxt.found),
+      has_robots_txt: d.robotsTxt ? (d.robotsTxt.found ? true : [404, 410].includes(d.robotsTxt.status) ? false : null) : null,
+      uncrawlable_links: pf.uncrawlable_links || 0,
     };
     if (finalUrl && finalUrl !== d.url) { f.final_url = finalUrl; f.redirect_hops = 1; }
     if (d.http && d.http.redirected && d.http.finalUrl && path_(d.http.finalUrl) === path_(d.url)) f.redirect_hops = 0;
@@ -422,7 +428,6 @@
     return [];
   });
 
-  const FILENAME_ALT = /^(img|dsc|image|photo|untitled)?[_\- ]?\d+(\.(jpe?g|png|webp))?$|\.(jpe?g|png|webp|gif)$/i;
 
   rule("IMG-02", (f) => {
     if (f.page_type !== "product") return [];
@@ -445,8 +450,35 @@
     return [];
   });
 
+  rule("IMG-06", (f) => {
+    const named = f.images.filter((i) => i.alt && FILENAME_ALT.test(i.alt.trim()));
+    if (named.length >= 2)
+      return F("IMG-06", TIP, `${named.length} images use a file name as alt text`,
+        `For example "${named[0].alt.slice(0, 40)}". File names don't describe the image to blind visitors or Google Images.`,
+        "Replace them with a few words describing what the image shows.",
+        "Products > open product > click the image > Edit alt text.");
+    return [];
+  });
+  rule("IDX-13", (f) => {
+    if (f.uncrawlable_links >= 3)
+      return F("IDX-13", TIP, `${f.uncrawlable_links} links search engines can't follow`,
+        "Links with no href, or a javascript: href, work for visitors but crawlers can't follow them to find your pages.",
+        'Use normal <a href="/page"> links for navigation.');
+    return [];
+  });
+  rule("TEC-08", (f) => {
+    if (f.page_type === "home" && f.has_robots_txt === false)
+      return F("TEC-08", TIP, "No robots.txt file",
+        "Crawlers treat a missing robots.txt as 'allow everything', which is fine, but you lose the place to list your sitemap and control crawlers.",
+        "Add /robots.txt with 'User-agent: *', 'Allow: /' and a 'Sitemap:' line.");
+    return [];
+  });
   rule("IMG-05", (f) => {
-    const first = f.images.slice(0, 2).filter((i) => (i.width || 0) >= 300 || i.index === 0);
+    // A theme that already marks a priority (hero) image, or loads an early image eagerly, has handled LCP.
+    if (f.images.some((i) => i.fetchpriority === "high")) return [];
+    if (f.images.slice(0, 3).some((i) => i.loading === "eager")) return [];
+    const big = f.images.slice(0, 3).filter((i) => (i.width || 0) >= 300);
+    const first = big.length ? big : f.images.slice(0, 1);
     if (first.length && first[0].loading === "lazy" && (f.page_type === "home" || f.page_type === "product"))
       return F("IMG-05", WARNING, "Main image is lazy-loaded", "The first big image loads late, which slows Largest Contentful Paint.",
         'Don\'t lazy-load the first image; consider fetchpriority="high".', "In the theme, give the first image loading: 'eager' in image_tag.");
@@ -468,7 +500,7 @@
   // ---------------- Links ----------------
 
   rule("LNK-01", (f) => {
-    const broken = Object.entries(f.link_statuses).filter(([, s]) => s >= 400).map(([u]) => u);
+    const broken = Object.entries(f.link_statuses).filter(([, s]) => s >= 400 && !UNCHECKED_STATUSES.has(s)).map(([u]) => u);
     if (broken.length)
       return F("LNK-01", WARNING, `${broken.length} broken internal link${plural(broken.length, "s")}`,
         "Links to missing pages waste visitors' clicks and Google's crawl. First: " + broken[0],
@@ -769,7 +801,7 @@
     let out = [];
     if (f.robots_blocked_ai_search.length)
       out = out.concat(F("AIR-01", CRITICAL, "AI search tools are blocked",
-        `robots.txt blocks ${f.robots_blocked_ai_search.join(", ")}, so ChatGPT, Perplexity and similar can't cite your shop.`,
+        `robots.txt blocks ${f.robots_blocked_ai_search.join(", ")}, so ChatGPT, Perplexity and similar can't cite your site.`,
         "Allow AI search crawlers in robots.txt.", "Online Store > Themes > Edit code > robots.txt.liquid."));
     if (f.robots_blocked_ai_training.length && f.page_type === "home")
       out = out.concat(F("AIR-01", INFO, "AI training crawlers are blocked",
@@ -800,8 +832,10 @@
 
   rule("AIR-04", (f) => {
     if (f.page_type === "home" && f.has_llms_txt === false)
-      return F("AIR-04", TIP, "No /llms.txt (optional)", "An emerging, optional convention that summarises your site for AI tools.",
-        "Optionally add /llms.txt with a short description and key links.");
+      return F("AIR-04", INFO, "No /llms.txt (optional)",
+        "A community proposal that summarises your site for AI tools. Google says it doesn't use it, and no major AI " +
+        "search engine has confirmed using it, so it doesn't affect your score.",
+        "Optional: add /llms.txt with a short description and links to your key pages.");
     return [];
   });
 

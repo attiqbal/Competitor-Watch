@@ -64,6 +64,7 @@
     {% if v.win %}<a href="#rivals">Win their customers</a>{% endif %}
     {% if v.gaps %}<a href="#keywords">Missed searches <span class="count">{{ v.gaps|length }}</span></a>{% endif %}
     {% if v.audit %}<a href="#seo">SEO health</a>{% endif %}
+    {% if v.audit and v.audit.aeo %}<a href="#aeo">AI-search readiness</a>{% endif %}
     {% if v.ai %}<a href="#ai">AI answers</a>{% endif %}
     {% if v.price_matches %}<a href="#prices">Price check</a>{% endif %}
     <a href="#watch">Watch weekly</a>
@@ -90,6 +91,11 @@
     <div class="kpi"><div class="k-label">SEO health {{ icon("shield", 16) }}</div>
       <div class="k-val">{{ v.audit.score }} <small>/ 100</small></div>
       <div class="k-note">{% if v.audit.counts.fail %}<b>{{ v.audit.counts.fail }}</b> serious issue{{ "s" if v.audit.counts.fail != 1 }} to fix{% else %}{{ v.audit.word }}{% endif %}</div></div>
+    {% endif %}
+    {% if v.audit and v.audit.aeo %}
+    <div class="kpi"><div class="k-label">AI-search readiness {{ icon("bot", 16) }}</div>
+      <div class="k-val">{{ v.audit.aeo.score }} <small>/ 100</small></div>
+      <div class="k-note">{% set af = v.audit.aeo.checks|selectattr("status", "equalto", "fail")|list %}{% if af %}<b>{{ af|length }}</b> blocker{{ "s" if af|length != 1 }} for AI answers{% else %}{{ v.audit.aeo.word }}{% endif %}</div></div>
     {% endif %}
     {% if v.price %}
     <div class="kpi"><div class="k-label">Your prices {{ icon("tag", 16) }}</div>
@@ -268,7 +274,7 @@
   {% if v.audit %}
   {% set a = v.audit %}
   <section class="card report-section" id="seo">
-    <div class="card-head"><div><h2>Your SEO health</h2><p>How well Google (and AI assistants) can find, read and show your shop.{% if a.source == "basic" %} A quick check of your home page and a few products.{% endif %}</p></div></div>
+    <div class="card-head"><div><h2>Your SEO health</h2><p>How well Google can find, read and show your {{ "site" if a.site_kind == "site" else "shop" }}.{% if a.pages %} We checked {{ a.pages|length }} page{{ "s" if a.pages|length != 1 }}{% if a.site_kind == "site" %}: your home page and main pages{% endif %}.{% endif %}{% if a.source == "basic" %} A quick check of your home page and a few products.{% endif %}</p></div></div>
     <div class="audit-head">
       <div class="ring {{ a.tone }}" style="--v:{{ a.score or 0 }}"><div><b>{{ a.score }}</b><span>{{ a.word }}</span></div></div>
       {% if a.categories %}
@@ -300,6 +306,54 @@
       {% endfor %}
     </ul>
     {% if a.checks|length > 12 %}<p class="muted small" style="margin:10px 0 0">+ {{ a.checks|length - 12 }} smaller items. Watch your competitors to see the full list in your dashboard.</p>{% endif %}
+    {% endif %}
+    {% if a.unchecked %}<p class="muted small" style="margin:10px 0 0">Couldn't check {{ a.unchecked|length }} page{{ "s" if a.unchecked|length != 1 }} because your server refused our requests even after waiting and retrying (for example {{ a.unchecked[0].url }}, HTTP {{ a.unchecked[0].status }}). {{ "It is" if a.unchecked|length == 1 else "They are" }} left out of the score.</p>{% endif %}
+  </section>
+  {% endif %}
+
+  {# ---------- AI-search readiness (AEO) ---------- #}
+  {% if v.audit and v.audit.aeo %}
+  {% set q = v.audit.aeo %}
+  <section class="card report-section" id="aeo">
+    <div class="card-head"><div><h2>Ready for AI search?</h2><p>Can ChatGPT, Perplexity, Claude, Copilot and Google's AI answers reach your pages, understand who you are and quote you? {{ q.note }}</p></div></div>
+    <div class="audit-head">
+      <div class="ring {{ q.tone }}" style="--v:{{ q.score or 0 }}"><div><b>{{ q.score }}</b><span>{{ q.word }}</span></div></div>
+      <div class="cat-grid">
+        {% for c in q.categories %}
+        <div class="cat"><div class="cn">{{ c.name }} <b>{{ c.score|int if c.score is not none else "–" }}</b></div><div class="bar {{ c.tone }}"><i style="width:{{ c.score or 0 }}%"></i></div></div>
+        {% endfor %}
+      </div>
+    </div>
+    {% if q.search_crawlers %}
+    <h3 style="margin:18px 0 6px;font-size:15px">AI search crawlers</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Crawler</th><th>Powers</th><th>robots.txt</th><th>Our test visit</th></tr></thead>
+      <tbody>
+      {% for c in q.search_crawlers %}
+      <tr><td><b>{{ c.bot }}</b></td><td class="small">{{ c.powers }}</td>
+        <td><span class="badge {{ 'good' if c.allowed else 'bad' }}">{{ "Allowed" if c.allowed else "Blocked" }}</span></td>
+        <td>{% if c.http_status %}<span class="badge {{ 'good' if c.http_status < 400 else 'bad' }}">{{ "Let in" if c.http_status < 400 else "Refused (" ~ c.http_status ~ ")" }}</span>{% else %}<span class="muted small">Not tested</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    {% set blocked_training = q.training_crawlers|rejectattr("allowed")|map(attribute="bot")|list %}
+    <p class="muted small" style="margin:8px 0 0">{% if blocked_training %}You block training crawlers ({{ blocked_training|join(", ") }}). That's a business choice and doesn't stop AI search from citing you.{% else %}Training crawlers (GPTBot, ClaudeBot, Google-Extended, CCBot) are allowed. Blocking them is a business choice and doesn't affect AI search.{% endif %}
+      {% if q.llms_txt is not none %} /llms.txt: {{ "found" if q.llms_txt else "not found" }} (optional; Google doesn't use it, so it doesn't count towards the score).{% endif %}</p>
+    {% endif %}
+    {% if q.checks %}
+    <ul class="checks" style="margin-top:14px">
+      {% for c in q.checks[:10] %}
+      <li>
+        <span class="st {{ c.status }}">{{ {"fail":"!","warn":"!","pass":"✓"}[c.status] }}</span>
+        <div class="ct"><b>{{ c.title }}</b> {% if c.status != "pass" %}<span class="badge {{ 'bad' if c.status == 'fail' else 'warn' }}">{{ "Fix now" if c.status == "fail" else ("Worth fixing" if c.impact != "low" else "Tip") }}</span>{% endif %}
+          {% if c.why %}<p>{{ c.why }}</p>{% endif %}
+          {% if c.how and c.status != "pass" %}<p class="fixit"><b>Fix:</b> {{ c.how }}</p>{% endif %}
+          {% if c.url and c.page_type != "home" %}<p class="muted tiny">Page: {{ c.url }}</p>{% endif %}</div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if q.checks|length > 10 %}<p class="muted small" style="margin:10px 0 0">+ {{ q.checks|length - 10 }} more.</p>{% endif %}
+    {% else %}
+    <p style="margin-top:14px">No AI-search issues found on the pages we checked.</p>
     {% endif %}
   </section>
   {% endif %}

@@ -26,6 +26,39 @@ def _audit(score, cats, findings):
     }
 
 
+def _aeo(score, cats, findings=(), blocked=()):
+    """Sample AI-search readiness block, the shape app/seo/aeo.py's summarise() returns."""
+    labels = {"access": ("Can AI tools reach it", 30), "answers": ("Easy to quote", 25), "trust": ("Trust signals", 20),
+              "entity": ("Clear about who you are", 15), "facts": ("Facts and sources", 10)}
+    search = {"OAI-SearchBot": "ChatGPT search", "Claude-SearchBot": "Claude search", "PerplexityBot": "Perplexity",
+              "Bingbot": "Bing and Microsoft Copilot", "Googlebot": "Google Search, AI Overviews and AI Mode"}
+    return {
+        "score": score, "grade": "Good" if score >= 85 else "Needs work" if score >= 60 else "Poor",
+        "categories": {k: {"label": v[0], "weight": v[1], "score": cats[i], "issues": 0} for i, (k, v) in enumerate(labels.items())},
+        "findings": list(findings),
+        "crawlers": [{"bot": b, "powers": w, "kind": "search", "allowed": b not in blocked, "http_status": 200} for b, w in search.items()]
+        + [{"bot": "GPTBot", "powers": "OpenAI model training", "kind": "training", "allowed": False, "http_status": None}],
+        "llms_txt": False,
+        "note": "A readiness checklist, not a forecast of AI citations.",
+    }
+
+
+YOU_AEO = _aeo(58, [70, 45, 60, 55, 70], [
+    {"rule": "AEO-01", "severity": "warning", "category": "Answer engines", "title": "robots.txt blocks AI search crawlers",
+     "detail": "Blocked: PerplexityBot (Perplexity). It decides whether Perplexity can read and cite your pages.",
+     "fix": "Add an 'Allow: /' group for PerplexityBot in robots.txt.", "fix_platform": "Online Store > Themes > Edit code > robots.txt.liquid."},
+    {"rule": "AEO-03", "severity": "warning", "category": "Answer engines", "title": "No opening paragraph that sums up the page",
+     "detail": "AI answers usually quote a short, plain statement near the top of a page.",
+     "fix": "Open with 1-2 sentences that say what you make, who it's for and the key fact (hand-poured in Devon, 40-hour burn)."},
+    {"rule": "AEO-10", "severity": "warning", "category": "Answer engines", "title": "No structured data saying who you are",
+     "detail": "Organization data gives AI tools your official name, logo and social profiles.",
+     "fix": "Add Organization JSON-LD with name, url, logo and sameAs links.", "fix_platform": "Set your logo and social links in Theme settings."},
+    {"rule": "AEO-04", "severity": "tip", "category": "Answer engines", "title": "No headings phrased as questions",
+     "detail": "None of your collection headings asks the question a shopper would ask.",
+     "fix": "Turn one or two headings into questions, e.g. \"How long does a soy candle burn?\"."},
+], blocked=("PerplexityBot",))
+
+
 YOU_FINDINGS = [
     {"rule": "ECOM-02", "severity": "critical", "category": "Ecommerce", "title": "Product prices aren't readable by Google",
      "detail": "3 of 8 product pages we checked have no price in their structured data, so Google can't show your price or stock in results.",
@@ -62,7 +95,7 @@ SAMPLE = {
         "backlinks": {"referring_domains": 134, "backlinks": 780, "domain_rank": 27},
         "ai_visibility": {"mentions": 2, "prompts_total": 24, "share_pct": 8},
         "site": _site("Lumen Hollow", "Hand-poured soy candles made in Devon. Free UK delivery over £40.", "Candles made slowly", 142, 12, 24, 48, priced=5),
-        "seo_audit": _audit(64, {"Indexability": 92, "Content": 58, "Images": 47, "Links": 75, "Ecommerce": 51, "Social": 60, "Technical": 63, "AI readiness": 40}, YOU_FINDINGS),
+        "seo_audit": _audit(64, {"Indexability": 92, "Content": 58, "Images": 47, "Links": 75, "Ecommerce": 51, "Social": 60, "Technical": 63, "AI readiness": 40}, YOU_FINDINGS) | {"aeo": YOU_AEO, "site_kind": "shop", "platform": "shopify"},
         "top_keywords": [{"keyword": "devon candles", "rank": 2, "volume": 320}, {"keyword": "soy wax melts", "rank": 7, "volume": 2900}],
     },
     "competitors": [
@@ -77,7 +110,7 @@ SAMPLE = {
             "weaknesses": ["Delivery costs £4.95 under £60", "Slow site on phones", "Only 3 reviews per product on average"],
             "site": _site("Fernwick Candles | Luxury Soy Candles & Gift Sets UK", "Luxury hand-poured soy candles and gift sets, made in the Cotswolds.", "Luxury soy candles", 128, 16, 28, 65),
             "seo_audit": _audit(78, {"Indexability": 95, "Content": 84, "Images": 70, "Links": 80, "Ecommerce": 88, "Social": 75, "Technical": 58, "AI readiness": 72}, [
-                {"rule": "TEC-03", "severity": "warning", "category": "Technical", "title": "Slow on phones", "detail": "", "fix": ""}]),
+                {"rule": "TEC-03", "severity": "warning", "category": "Technical", "title": "Slow on phones", "detail": "", "fix": ""}]) | {"aeo": _aeo(81, [100, 70, 75, 80, 60])},
         },
         {
             "domain": "saltmarshandsage.co.uk", "url": "https://saltmarshandsage.co.uk", "relevance": 84, "found_by": ["search"],
@@ -89,7 +122,7 @@ SAMPLE = {
             "strengths": ["Strong blog: 40 posts on candle care and scent pairing", "Subscription box at £22/month"],
             "weaknesses": ["Small range (31 products)", "No reviews shown on product pages"],
             "site": _site("Saltmarsh & Sage – Coastal Soy Candles", "Coastal-inspired soy candles and wax melts, poured by hand in Norfolk.", "Bring the coast home", 31, 10, 23, 40),
-            "seo_audit": _audit(71, {"Indexability": 90, "Content": 80, "Images": 62, "Links": 70, "Ecommerce": 66, "Social": 70, "Technical": 72, "AI readiness": 61}, []),
+            "seo_audit": _audit(71, {"Indexability": 90, "Content": 80, "Images": 62, "Links": 70, "Ecommerce": 66, "Social": 70, "Technical": 72, "AI readiness": 61}, []) | {"aeo": _aeo(69, [100, 55, 60, 50, 60])},
         },
         {
             "domain": "theoddwick.co.uk", "url": "https://theoddwick.co.uk", "relevance": 71, "found_by": ["serp"],
@@ -101,7 +134,7 @@ SAMPLE = {
             "strengths": ["Cheapest wax melts in the group (from £4)", "Bright, playful brand that does well on TikTok"],
             "weaknesses": ["Thin product descriptions (under 40 words)", "No gift sets", "Missing meta descriptions on most pages"],
             "site": _site("The Odd Wick", "", "Weird and wonderful wax", 87, 4, 14, 26, priced=6),
-            "seo_audit": _audit(52, {"Indexability": 88, "Content": 41, "Images": 38, "Links": 55, "Ecommerce": 60, "Social": 52, "Technical": 66, "AI readiness": 30}, []),
+            "seo_audit": _audit(52, {"Indexability": 88, "Content": 41, "Images": 38, "Links": 55, "Ecommerce": 60, "Social": 52, "Technical": 66, "AI readiness": 30}, []) | {"aeo": _aeo(44, [40, 50, 45, 40, 50], blocked=("OAI-SearchBot",))},
         },
     ],
     "keyword_gaps": [
