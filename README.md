@@ -51,6 +51,18 @@ node tests/extension/test_engine.js                    # extension engine (robot
 node tests/extension/e2e.js                            # loads the extension in Chromium and audits test shops (needs Playwright)
 ```
 
+## Web app pages
+
+Server-rendered pages (Jinja) with one stylesheet (`app/static/style.css`) and a small script (`app/static/app.js`). No build step.
+
+- `/` landing page with the "enter your website" form (`?url=` and `?competitors=` prefill it)
+- `/r/<token>` the report: a live progress screen while it runs, then scorecard, your rank, fixes, how to win each competitor's customers, missed searches, SEO health, AI answers and price check
+- `/sample` a made-up report (`app/demo.py`) so visitors can see what they'll get
+- `/dashboard`, `/account`, `/pricing`
+- `app/report_view.py` turns the report data into what the page shows; every field is optional
+
+Screenshots: `node scripts/screenshots.js http://localhost:8000 out/` (seed a demo account first with `python -m scripts.seed_demo you@example.com`).
+
 ## Code map
 
 - `app/main.py` – web pages and routes

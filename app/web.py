@@ -11,11 +11,20 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from fastapi.templating import Jinja2Templates
 
-from app import config, db, plans
+from datetime import datetime
+
+from app import config, db, plans, report_view
 
 HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=str(HERE / "templates"))
-templates.env.globals.update(app_name=config.APP_NAME)
+templates.env.globals.update(
+    app_name=config.APP_NAME,
+    compact=report_view.fmt_compact,
+    money=report_view.fmt_money,
+    ordinal=lambda n: "th" if 10 <= (n or 0) % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get((n or 0) % 10, "th"),
+    asset_v="3",
+    year=datetime.now().year,
+)
 
 
 def current_user(request: Request):
@@ -45,14 +54,21 @@ def require_admin(request: Request):
     return user
 
 
+def flash(request: Request, text: str) -> None:
+    """A one-line note shown at the top of the next page (e.g. "Settings saved.")."""
+    request.session["flash"] = text
+
+
 def render(request: Request, name: str, **ctx):
     ctx.setdefault("user", current_user(request))
+    ctx.setdefault("flash", request.session.pop("flash", None))
     ctx.setdefault("plan", plans.for_user(ctx["user"]))
     ctx.setdefault("is_admin", bool(ctx["user"] and ctx["user"]["email"] in config.ADMIN_EMAILS))
     return templates.TemplateResponse(request, name, ctx)
 
 
-def message(request: Request, title: str, body: str, link: str | None = None, link_text: str = "Continue", status_code: int = 200):
-    resp = render(request, "message.html", title=title, body=body, link=link, link_text=link_text)
+def message(request: Request, title: str, body: str, link: str | None = None, link_text: str = "Continue",
+            status_code: int = 200, icon_name: str = "info"):
+    resp = render(request, "message.html", title=title, body=body, link=link, link_text=link_text, icon_name=icon_name)
     resp.status_code = status_code
     return resp

@@ -1,39 +1,59 @@
 {% extends "base.html" %}
-{% block title %}Plans and prices · {{ app_name }}{% endblock %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Pricing – {{ app_name }}{% endblock %}
 {% block content %}
-<section class="report-head">
-  <h1>Plans and prices</h1>
-  <p class="lead">Start free. Every paid plan can be cancelled any time from your account page.</p>
-  {% if trial_available %}<p class="note">Try {{ trial_plan|title }} free for {{ trial_days }} days. We ask for a card, and you won't be charged if you cancel before the trial ends.</p>{% endif %}
-  {% if not billing_on %}<p class="note">Payments aren't switched on for this server yet.</p>{% endif %}
+<section class="section" style="padding-top:56px">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="kicker">Pricing</div>
+      <h1 style="font-size:clamp(30px,4vw,44px);letter-spacing:-.03em">Simple plans. Cancel any time.</h1>
+      <p>Start free. {% if trial_available %}Try {{ trial_plan|title }} free for {{ trial_days }} days.{% endif %} Cancel from your account page in two clicks.</p>
+    </div>
+    {% if not billing_on %}<div class="alert warn" style="max-width:720px;margin:0 auto 24px">{{ icon("info", 18) }}<div>Payments aren't switched on for this server yet.</div></div>{% endif %}
+    <div class="billing-toggle"><div class="pill-tabs" data-billing role="group" aria-label="Billing period">
+      <button type="button" class="on" data-period="month">Monthly</button>
+      <button type="button" data-period="year">Yearly <span class="save">2 months free</span></button>
+    </div></div>
+    <div class="plans">
+      {% for p in plans %}
+      {% set featured = p.key == trial_plan %}
+      <div class="plan {{ 'featured' if featured }}">
+        {% if featured %}<span class="ribbon">Most popular</span>{% endif %}
+        <h3>{{ p.name }}</h3>
+        <div class="for">{{ p.blurb }}</div>
+        {% set yearly_pm = ((p.yearly_gbp / 12)|round(0)|int) if p.yearly_gbp else p.monthly_gbp %}
+        <div class="price"><span data-monthly="£{{ p.monthly_gbp }}" data-yearly="£{{ yearly_pm }}">£{{ p.monthly_gbp }}</span><small>/month</small></div>
+        <div class="per" data-per="{{ 'billed monthly' if p.paid else 'free forever' }}"
+             data-per-year="{{ ('£' ~ p.yearly_gbp ~ ' billed yearly') if p.yearly_gbp else ('billed monthly' if p.paid else 'free forever') }}">{{ 'billed monthly' if p.paid else 'free forever' }}</div>
+        {% if current == p.key %}
+          <span class="btn btn-soft" style="margin:18px 0">Your current plan</span>
+        {% elif not p.paid %}
+          <a class="btn btn-ghost" style="margin:18px 0" href="{{ '/dashboard' if user else '/#start' }}">{{ 'Go to dashboard' if user else 'Get my free report' }}</a>
+        {% elif has_subscription %}
+          <form method="post" action="/billing/portal"><button class="btn {{ '' if featured else 'btn-ghost' }}" style="width:100%;margin:18px 0">Switch to {{ p.name }}</button></form>
+        {% else %}
+          <form method="post" action="/billing/checkout">
+            <input type="hidden" name="plan" value="{{ p.key }}">
+            <input type="hidden" name="interval" value="month" data-interval {% if not p.yearly_gbp %}data-no-yearly{% endif %}>
+            <button class="btn {{ '' if featured else 'btn-ghost' }}" style="width:100%;margin:18px 0">{% if featured and trial_available %}Start {{ trial_days }}-day free trial{% else %}Choose {{ p.name }}{% endif %}</button>
+          </form>
+        {% endif %}
+        <ul>{% for f in p.features %}<li>{{ f }}</li>{% endfor %}</ul>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="center muted small" style="margin-top:22px">Prices in GBP and include VAT.{% if trial_available %} The free trial asks for a card; you won't be charged if you cancel before it ends.{% endif %}</p>
+  </div>
 </section>
 
-<div class="plans">
-{% for p in plans %}
-  <section class="card plan{% if p.key == trial_plan %} featured{% endif %}">
-    <h2>{{ p.name }}</h2>
-    <p class="price">{% if p.paid %}£{{ p.monthly_gbp }}<span class="muted">/month</span>{% else %}£0{% endif %}</p>
-    {% if p.yearly_gbp %}<p class="muted small">or £{{ p.yearly_gbp }} a year (2 months free)</p>{% else %}<p class="muted small">&nbsp;</p>{% endif %}
-    <p>{{ p.blurb }}</p>
-    <ul class="advice">{% for f in p.features %}<li>{{ f }}</li>{% endfor %}</ul>
-    {% if current == p.key %}
-      <p><b>Your current plan</b></p>
-    {% elif not p.paid %}
-      {% if not user %}<p><a class="button secondary" href="/">Start free</a></p>{% endif %}
-    {% elif has_subscription %}
-      <form method="post" action="/billing/portal"><button class="secondary">Switch to {{ p.name }}</button></form>
-    {% else %}
-      <form method="post" action="/billing/checkout" class="stack">
-        <input type="hidden" name="plan" value="{{ p.key }}">
-        {% if p.yearly_gbp %}
-        <label class="check"><input type="radio" name="interval" value="month" checked> Monthly</label>
-        <label class="check"><input type="radio" name="interval" value="year"> Yearly</label>
-        {% endif %}
-        <button>{% if p.key == trial_plan and trial_available %}Start {{ trial_days }}-day free trial{% else %}Choose {{ p.name }}{% endif %}</button>
-      </form>
-    {% endif %}
-  </section>
-{% endfor %}
-</div>
-<p class="muted small">Prices include VAT. Search figures are estimates from DataForSEO.</p>
+<section class="section" style="padding-top:0">
+  <div class="wrap">
+    <div class="faq">
+      <details><summary>What happens after the free trial?</summary><p>If you do nothing, your plan starts. If you cancel before it ends, you drop to the Free plan, pay nothing, and keep your reports.</p></details>
+      <details><summary>Can I change plans later?</summary><p>Yes, up or down at any time from your account page.</p></details>
+      <details><summary>What counts as a competitor?</summary><p>Any website you ask us to watch. Swap them in and out whenever you like; the limit is how many you watch at once.</p></details>
+      <details><summary>Do I need a plan to get a report?</summary><p>No. Store reports are free, with a monthly allowance on each plan.</p></details>
+    </div>
+  </div>
+</section>
 {% endblock %}

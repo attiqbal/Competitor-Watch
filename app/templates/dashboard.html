@@ -1,74 +1,123 @@
 {% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% set cat_icon = {"price": "tag", "product": "package", "seo": "search", "keywords": "trend", "page": "file"} %}
+{% set cat_label = {"price": "Prices", "product": "Products", "seo": "SEO", "keywords": "Rankings", "page": "Pages"} %}
+{% block title %}Dashboard – {{ app_name }}{% endblock %}
 {% block content %}
-<section class="report-head">
-  <h1>Your dashboard</h1>
-  <p class="muted">Signed in as {{ user.email }}{% if user.store_url %} · your store: <b>{{ user.store_url }}</b>{% endif %}</p>
-  {% if not email_on %}<p class="note">Email isn't set up on this server yet, so digests are saved here instead of emailed.</p>{% endif %}
-</section>
-
-<section class="card">
-  <h2>Competitors you're watching ({{ competitors|length }} of {{ max_competitors }})</h2>
-  {% if competitors %}
-  <table>
-    <thead><tr><th>Competitor</th><th>Pages tracked</th><th>Last checked</th><th></th></tr></thead>
-    <tbody>
-    {% for c in competitors %}
-      <tr>
-        <td><a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.name }}</a>
-            {% if c.last_error %}<div class="error small">{{ c.last_error }}</div>{% endif %}</td>
-        <td>{{ c.pages }}</td>
-        <td>{{ (c.last_checked or 'not yet')[:16]|replace('T', ' ') }}</td>
-        <td><form method="post" action="/competitors/{{ c.id }}/delete" onsubmit="return confirm('Stop watching {{ c.name }}?')"><button class="link">Remove</button></form></td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p>No competitors yet. <a href="/">Run a report</a> to find them, or add one below.</p>
-  {% endif %}
-  {% if competitors|length < max_competitors %}
-  <form method="post" action="/competitors" class="inline">
-    <input name="url" placeholder="competitor.co.uk" required>
-    <button>Add competitor</button>
-  </form>
-  {% endif %}
-</section>
-
-<section class="card">
-  <h2>Latest changes</h2>
-  <p class="muted">{{ pending }} change{{ 's' if pending != 1 }} waiting for your next digest.</p>
-  {% if changes %}
-  <ul class="changes">
-    {% for ch in changes %}
-      <li><span class="tag {{ ch.category }}">{{ ch.category }}</span> <b>{{ ch.competitor_name }}</b>: {{ ch.summary }}
-          <span class="muted small">{{ ch.detected_at[:10] }}</span></li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p>Nothing yet. The first check records how each site looks today; changes show up from the next check.</p>
-  {% endif %}
-  <div class="row">
-    <form method="post" action="/check-now"><button class="secondary">Check competitors now</button></form>
-    <form method="post" action="/digest-now"><button class="secondary">Send my digest now</button></form>
+<div class="wrap page">
+  <div class="app-head">
+    <div>
+      <h1>{% if user.store_name %}{{ user.store_name }}{% else %}Your dashboard{% endif %}</h1>
+      <p>{% if user.store_url %}{{ user.store_url|replace("https://", "")|replace("http://", "") }} · {% endif %}{{ competitors|length }} competitor{{ "s" if competitors|length != 1 }} watched{% if last_checked %} · last checked {{ last_checked[:16]|replace("T", " ") }}{% endif %}</p>
+    </div>
+    <div class="actions">
+      <form method="post" action="/check-now" data-loading><button class="btn btn-ghost" type="submit" {% if not competitors %}disabled{% endif %}>{{ icon("refresh", 16) }} Check now</button></form>
+      <form method="post" action="/digest-now" data-loading><button class="btn btn-ghost" type="submit" {% if not competitors %}disabled{% endif %}>{{ icon("mail", 16) }} Preview digest</button></form>
+      {% if user.store_url %}
+      <form method="post" action="/analyse" data-loading><input type="hidden" name="url" value="{{ user.store_url }}"><button class="btn" type="submit">{{ icon("sparkles", 16) }} Fresh report</button></form>
+      {% endif %}
+    </div>
   </div>
-</section>
 
-<div class="grid2">
-<section class="card">
-  <h2>Past digests</h2>
-  {% if digests %}
-  <ul>{% for d in digests %}<li><a href="/digests/{{ d.id }}" target="_blank">{{ d.created_at[:10] }} – {{ d.subject }}</a>{% if not d.emailed %} <span class="muted small">(not emailed)</span>{% endif %}</li>{% endfor %}</ul>
-  {% else %}<p class="muted">Your first digest arrives next Monday morning.</p>{% endif %}
-</section>
-<section class="card">
-  <h2>Settings</h2>
-  <form method="post" action="/settings" class="stack">
-    <label>Your store <input name="store_url" value="{{ user.store_url or '' }}" placeholder="yourstore.co.uk"></label>
-    <label class="check"><input type="checkbox" name="digest_enabled" {% if user.digest_enabled %}checked{% endif %}> Email me the weekly digest</label>
-    <button>Save</button>
-  </form>
-  {% if reports %}<h3>Your reports</h3>
-  <ul>{% for r in reports %}<li><a href="/r/{{ r.token }}">{{ r.url }}</a> <span class="muted small">{{ r.created_at[:10] }}</span></li>{% endfor %}</ul>{% endif %}
-</section>
+  {% if not email_on %}<div class="alert info">{{ icon("info", 18) }}<div>Email isn't set up on this server yet, so weekly digests are saved here instead of being emailed.</div></div>{% endif %}
+
+  <div class="stat-row">
+    <div class="kpi"><div class="k-label">SEO health {{ icon("shield", 16) }}</div>
+      {% if latest and latest.audit %}<div class="k-val">{{ latest.audit.score }} <small>/ 100</small></div><div class="k-note"><span class="badge {{ latest.audit.tone }}">{{ latest.audit.word }}</span></div>
+      {% else %}<div class="k-val">–</div><div class="k-note">Run a report to see it</div>{% endif %}</div>
+    <div class="kpi"><div class="k-label">Your position {{ icon("trophy", 16) }}</div>
+      {% if latest and latest.overall %}<div class="k-val">{{ latest.overall.rank }}{{ ordinal(latest.overall.rank) }} <small>of {{ latest.overall.of }}</small></div><div class="k-note">{% if latest.overall.rank == 1 %}You lead{% else %}<b>{{ latest.overall.leader }}</b> leads{% endif %}</div>
+      {% else %}<div class="k-val">–</div><div class="k-note">From your latest report</div>{% endif %}</div>
+    <div class="kpi"><div class="k-label">Changes this week {{ icon("bell", 16) }}</div>
+      <div class="k-val">{{ changes_week }}</div><div class="k-note">{{ pending }} waiting for your next digest</div></div>
+    <div class="kpi"><div class="k-label">Fixes to do {{ icon("wrench", 16) }}</div>
+      {% if latest %}<div class="k-val">{{ latest.improvements|length }}</div><div class="k-note"><a href="/r/{{ latest_token }}#fixes">Open your fix list</a></div>
+      {% else %}<div class="k-val">–</div><div class="k-note">From your latest report</div>{% endif %}</div>
+  </div>
+
+  <div class="dash-grid">
+    <div>
+      <section class="card">
+        <div class="card-head"><div><h2>What your competitors changed</h2><p>Spotted by our daily checks. The important ones go in your Monday email.</p></div></div>
+        {% if changes %}
+        <div class="feed-filters" data-filter-group="#feed" role="group" aria-label="Filter changes">
+          <button class="chip on" type="button" data-filter="all">All</button>
+          {% for c in categories %}<button class="chip" type="button" data-filter="{{ c }}">{{ cat_label.get(c, c|capitalize) }}</button>{% endfor %}
+        </div>
+        <ul class="feed" id="feed">
+          {% for ch in changes %}
+          <li data-cat="{{ ch.category }}">
+            <div class="fi {{ ch.category }}">{{ icon(cat_icon.get(ch.category, "info"), 17) }}</div>
+            <div class="ft"><span class="who">{{ ch.competitor_name }}</span> {% if ch.page_url %}<a href="{{ ch.page_url }}" target="_blank" rel="noopener nofollow" style="color:inherit">{{ ch.summary }}</a>{% else %}{{ ch.summary }}{% endif %}
+              <span class="when">{{ cat_label.get(ch.category, ch.category|capitalize) }} · {{ ch.detected_at[:10] }}{% if ch.digest_id %} · in a digest{% endif %}</span></div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty">
+          <div class="icon">{{ icon("eye", 22) }}</div>
+          <b>Nothing yet</b>
+          <p class="small" style="margin:6px auto 0;max-width:380px">{% if competitors %}Our first check records how each site looks today. Changes show up here from the next check (every night).{% else %}Add a competitor, or run a report and click "Watch these competitors".{% endif %}</p>
+        </div>
+        {% endif %}
+      </section>
+
+      {% if latest and latest.rows|length > 1 %}
+      <section class="card">
+        <div class="card-head"><div><h2>Scorecard</h2><p>From your latest report.</p></div><a class="right btn btn-sm btn-ghost" href="/r/{{ latest_token }}">Full report</a></div>
+        <div class="table-wrap">
+          <table class="cmp">
+            <thead><tr><th>Store</th>{% for m in latest.metrics[:4] %}<th class="r">{{ m.short }}</th>{% endfor %}</tr></thead>
+            <tbody>{% for r in latest.rows %}<tr class="{{ 'you' if r.is_you }}"><td><b>{{ r.domain }}</b>{% if r.is_you %} <span class="badge you">You</span>{% endif %}</td>
+              {% for m in latest.metrics[:4] %}<td class="r num">{% if m.key == "price_median" %}{{ money(r[m.key], r.currency) }}{% elif m.pct %}{{ "–" if r[m.key] is none else (r[m.key]|round|int ~ "%") }}{% else %}{{ compact(r[m.key]) }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+          </table>
+        </div>
+      </section>
+      {% endif %}
+    </div>
+
+    <div>
+      <section class="card">
+        <div class="card-head"><div><h2>Competitors</h2><p>{{ competitors|length }} of {{ max_competitors }} on your plan</p></div></div>
+        {% if competitors %}
+        <ul class="comp-list">
+          {% for c in competitors %}
+          <li>
+            <div class="avatar c{{ loop.index % 7 }}">{{ c.name[:1]|upper }}</div>
+            <div class="info"><a href="{{ c.url }}" target="_blank" rel="noopener nofollow">{{ c.name }}</a>
+              <div class="sub">{% if c.last_error %}<span class="status-dot err"></span>{{ c.last_error }}{% elif c.last_checked %}<span class="status-dot"></span>{{ c.pages }} pages · checked {{ c.last_checked[:10] }}{% else %}<span class="status-dot wait"></span>First check running…{% endif %}</div></div>
+            <form method="post" action="/competitors/{{ c.id }}/delete" data-confirm="Stop watching {{ c.name }}?"><button class="btn-link danger small" type="submit" aria-label="Stop watching {{ c.name }}">{{ icon("trash", 16) }}</button></form>
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if competitors|length < max_competitors %}
+        <form method="post" action="/competitors" class="inline-form" style="margin-top:14px" data-loading>
+          <input name="url" placeholder="competitor.co.uk" aria-label="Competitor website" required>
+          <button class="btn" type="submit">{{ icon("plus", 16) }} Add</button>
+        </form>
+        {% else %}
+        <p class="muted small" style="margin:14px 0 0">Want to watch more? <a href="/pricing">See plans</a>.</p>
+        {% endif %}
+      </section>
+
+      <section class="card">
+        <div class="card-head"><div><h2>{{ (plan.digest if plan else "weekly")|capitalize }} digest</h2><p>{% if user.digest_enabled %}{{ "Arrives Monday morning" if not plan or plan.digest == "weekly" else "Arrives at the start of each month" }}{% else %}Switched off{% endif %}</p></div>
+          <form class="right" method="post" action="/settings"><input type="hidden" name="next" value="/dashboard">
+            <label class="switch" title="Email me the weekly digest"><input type="checkbox" name="digest_enabled" {% if user.digest_enabled %}checked{% endif %} onchange="this.form.submit()"><i></i><span class="sr-only">Email me the weekly digest</span></label>
+            <noscript><button class="btn btn-sm">Save</button></noscript></form></div>
+        {% if digests %}
+        <ul class="list-plain">{% for d in digests[:6] %}<li>{{ icon("mail", 16) }}<a class="grow" href="/digests/{{ d.id }}" target="_blank">{{ d.subject }}</a><span class="muted tiny nowrap">{{ d.created_at[:10] }}{% if not d.emailed %} · not sent{% endif %}</span></li>{% endfor %}</ul>
+        {% else %}<p class="muted small" style="margin:0">Your first digest arrives next Monday. Click "Preview digest" to see one now.</p>{% endif %}
+      </section>
+
+      <section class="card">
+        <div class="card-head"><div><h2>Your reports</h2></div></div>
+        {% if reports %}
+        <ul class="list-plain">{% for r in reports[:8] %}<li>{{ icon("file", 16) }}<a class="grow" href="/r/{{ r.token }}">{{ r.url|replace("https://", "")|replace("http://", "") }}</a><span class="muted tiny nowrap">{{ r.created_at[:10] }}{% if r.status != "done" %} · {{ r.status }}{% endif %}</span></li>{% endfor %}</ul>
+        {% else %}<p class="muted small" style="margin:0"><a href="/#start">Run your first report</a></p>{% endif %}
+      </section>
+    </div>
+  </div>
 </div>
 {% endblock %}

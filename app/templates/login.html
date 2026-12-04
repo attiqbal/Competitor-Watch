@@ -1,12 +1,20 @@
 {% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Sign in – {{ app_name }}{% endblock %}
 {% block content %}
-<section class="card narrow">
-  <h1>Sign in</h1>
-  <p>We'll email you a link. No password needed.</p>
-  <form method="post" action="/login" class="stack">
-    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-    <input type="email" name="email" autocomplete="email" placeholder="you@yourstore.co.uk" required>
-    <button type="submit">Email me a sign-in link</button>
-  </form>
-</section>
+<div class="wrap">
+  <section class="card auth-card">
+    <div class="icon">{{ icon("mail", 26) }}</div>
+    <h1 style="font-size:26px">Sign in or create an account</h1>
+    <p class="muted">No password needed. We'll email you a link that signs you straight in.</p>
+    <form method="post" action="/login" data-loading>
+      <label class="field">Email address
+        <input type="email" name="email" placeholder="you@yourstore.co.uk" autocomplete="email" required autofocus>
+      </label>
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      <button class="btn btn-lg" type="submit">Email me a sign-in link</button>
+    </form>
+    <p class="muted small" style="margin:18px 0 0">New here? <a href="/#start">Run a free report first</a>, no account needed.</p>
+  </section>
+</div>
 {% endblock %}

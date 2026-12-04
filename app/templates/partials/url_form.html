@@ -1,0 +1,22 @@
+{% from "partials/icons.html" import icon %}
+{% macro url_form(prefill="", competitors="", show_extra=True, search_data=True, error=None, compact=False, id="") -%}
+{% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/analyse" data-loading {% if id %}id="{{ id }}"{% endif %}>
+  <div class="url-form">
+    <label class="url-input">
+      {{ icon("globe", 20) }}
+      <span class="sr-only">Your website address</span>
+      <input name="url" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false"
+             placeholder="yourstore.co.uk" value="{{ prefill }}" required {% if not compact %}autofocus{% endif %}>
+    </label>
+    <button class="btn" type="submit" data-loading-text="Starting">Analyse my site {{ icon("arrow-right", 18) }}</button>
+  </div>
+  {% if show_extra %}
+  <details class="form-extra" {% if not search_data or competitors %}open{% endif %}>
+    <summary>Already know your competitors? Add them (optional)</summary>
+    <textarea name="competitors" rows="3" placeholder="competitor-one.co.uk&#10;competitor-two.com" aria-label="Competitor websites, one per line">{{ competitors }}</textarea>
+    {% if not search_data %}<p class="muted small" style="margin:6px 0 0">Automatic competitor finding is switched off on this server, so add a few here.</p>{% endif %}
+  </details>
+  {% endif %}
+</form>
+{%- endmacro %}

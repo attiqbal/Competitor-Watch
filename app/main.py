@@ -15,9 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import account, admin, billing, config, crawler, db, emailer, jobs, observability, plans, security, seo, tasks
+from app import account, admin, billing, config, crawler, db, demo, emailer, jobs, observability, plans, report_view, security, seo, tasks
 from app.seo import api as seo_api
-from app.web import current_user, message, render, require_user, templates
+from app.web import current_user, flash, message, render, require_user, templates
 
 observability.setup()
 log = logging.getLogger("app")
@@ -61,24 +61,45 @@ app.include_router(seo_api.router)
 
 # ---------- the main flow ----------
 
+_PREVIEW = None
+
+
+def _preview():
+    global _PREVIEW
+    if _PREVIEW is None:
+        _PREVIEW = report_view.build(demo.sample_report())
+    return _PREVIEW
+
+
+def landing(request: Request, prefill: str = "", error: str | None = None, status_code: int = 200, competitors: str = ""):
+    rivals = "\n".join(c.strip() for c in competitors.replace("\n", ",").split(",") if c.strip())[:500]
+    resp = render(request, "index.html", search_data=seo.enabled(), prefill=prefill[:200], prefill_competitors=rivals,
+                  error=error, preview=_preview())
+    resp.status_code = status_code
+    return resp
+
+
 @app.get("/", response_class=HTMLResponse)
-def home(request: Request, url: str = ""):
-    return render(request, "index.html", search_data=seo.enabled(), prefill=url[:200])
+def home(request: Request, url: str = "", competitors: str = ""):
+    # The Chrome extension links here with ?url=...&competitors=a.com,b.com
+    return landing(request, url, competitors=competitors)
 
 
 @app.post("/analyse")
-def analyse(request: Request, url: str = Form(...), competitors: str = Form("")):
+def analyse(request: Request, url: str = Form(""), competitors: str = Form("")):
+    if not url.strip():
+        return landing(request, error="Type your website address to start, for example yourstore.co.uk.", status_code=400)
     try:
         url = crawler.normalise_url(url)
         manual = [crawler.normalise_url(c) for c in competitors.replace(",", "\n").splitlines() if c.strip()]
     except ValueError as exc:
-        return message(request, "Check the address", str(exc), "/", "Try again")
+        return landing(request, prefill=url, error=f"{exc} Try something like yourstore.co.uk.", status_code=400, competitors=competitors)
     user = current_user(request)
     ip = security.client_ip(request)
     if not security.allow("analyse_ip", ip):
-        return message(request, "Slow down a little", "You've run a lot of reports in the last hour. Please try again later.", "/", "Back", 429)
+        return landing(request, prefill=url, error="You've run a lot of reports in the last hour. Please try again later.", status_code=429)
     if db.recent_report_count(60) >= MAX_REPORTS_PER_HOUR:
-        return message(request, "Busy right now", "Lots of people are running reports. Please try again in a few minutes.", "/", "Back", 429)
+        return landing(request, prefill=url, error="Lots of people are running reports right now. Please try again in a few minutes.", status_code=429)
     plan = plans.for_user(user)
     used = account.reports_this_month(user["id"] if user else None, ip)
     if used >= plan.reports_per_month:
@@ -92,12 +113,87 @@ def analyse(request: Request, url: str = Form(...), competitors: str = Form(""))
     return RedirectResponse(f"/r/{token}", status_code=303)
 
 
+# The steps shown while a report runs. Each step is matched against the progress
+# text that app/analysis.py writes, so new wording there still lands on a step.
+REPORT_STEPS = [
+    ("Reading your site", ("your site", "learning", "reading your", "queued", "starting")),
+    ("Finding your competitors", ("finding", "competitor search", "discover")),
+    ("Reading competitor sites", ("competitor sites", "reading", "profil")),
+    ("Comparing keywords and rankings", ("keyword", "ranking", "comparing")),
+    ("Checking SEO health", ("seo", "audit", "health", "speed")),
+    ("Writing your advice", ("advice", "writing")),
+]
+
+
+def _step_of(progress: str | None) -> int:
+    text = (progress or "").lower()
+    found = 0
+    for i, (_, words) in enumerate(REPORT_STEPS):
+        if any(w in text for w in words):
+            found = i
+    return found
+
+
+def _friendly_error(err: str | None) -> str:
+    e = (err or "").lower()
+    if any(w in e for w in ("name or service", "resolve", "getaddrinfo", "nodename")):
+        return "We couldn't find that website. Check the address is spelled right and the site is live."
+    if any(w in e for w in ("timed out", "timeout")):
+        return "That website took too long to answer. It may be busy or down. Try again in a minute."
+    if any(w in e for w in ("403", "forbidden", "blocked", "429", "robots")):
+        return "That website blocked our checker. Some shops do this. Try again later, or contact us and we'll take a look."
+    return "Something went wrong while building the report. Please try again; if it keeps happening, let us know."
+
+
 @app.get("/r/{token}", response_class=HTMLResponse)
 def report(request: Request, token: str):
     rep = db.get_report(token)
     if rep is None:
         raise HTTPException(404)
-    return render(request, "report.html", report=rep, data=rep["data"], token=token)
+    if rep["status"] in ("running", "queued"):
+        return render(request, "report_running.html", report=rep, token=token, domain=crawler.domain_of(rep["url"]),
+                      steps=[s for s, _ in REPORT_STEPS], step=_step_of(rep["progress"]))
+    if rep["status"] == "failed":
+        return render(request, "report_failed.html", report=rep, token=token, friendly_error=_friendly_error(rep["error"]))
+    return render(request, "report.html", report=rep, data=rep["data"], view=report_view.build(rep["data"] or {}),
+                  token=token, share_url=f"{config.APP_URL}/r/{token}", created=(rep["created_at"] or "")[:10])
+
+
+@app.get("/r/{token}/status")
+def report_status(token: str):
+    """Polled by the 'building your report' screen."""
+    rep = db.get_report(token)
+    if rep is None:
+        raise HTTPException(404)
+    return {"status": rep["status"], "progress": rep["progress"], "step": _step_of(rep["progress"]), "steps": len(REPORT_STEPS)}
+
+
+@app.get("/sample", response_class=HTMLResponse)
+def sample(request: Request):
+    """A made-up report so visitors can see what they'll get."""
+    data = demo.sample_report()
+    fake = {"status": "done", "url": data["url"], "created_at": "", "progress": "Done"}
+    return render(request, "report.html", report=fake, data=data, view=report_view.build(data), token="sample",
+                  share_url=f"{config.APP_URL}/sample", created=None)
+
+
+@app.get("/privacy/extension", response_class=HTMLResponse)
+def extension_privacy():
+    """Public URL for the Chrome Web Store listing's privacy policy."""
+    page = HERE.parent / "extension" / "store" / "privacy-policy.html"
+    if not page.exists():
+        raise HTTPException(404)
+    return HTMLResponse(page.read_text(encoding="utf-8"))
+
+
+@app.get("/extension", response_class=HTMLResponse)
+def extension_page(request: Request):
+    return message(
+        request, "Chrome extension",
+        "Our free Chrome extension checks the SEO of any page in one click and links straight to a full competitor report. "
+        "It's on its way to the Chrome Web Store. Until then, run a free report on your site.",
+        "/#start", "Get my free report", icon_name="puzzle",
+    )
 
 
 @app.post("/r/{token}/watch")
@@ -146,8 +242,8 @@ def _safe_next(path: str | None) -> str | None:
 
 @app.get("/login", response_class=HTMLResponse)
 def login_form(request: Request, next: str = ""):
-    if current_user(request) and _safe_next(next):
-        return RedirectResponse(_safe_next(next), status_code=303)
+    if current_user(request):
+        return RedirectResponse(_safe_next(next) or "/dashboard", status_code=303)
     return render(request, "login.html", next=_safe_next(next) or "")
 
 
@@ -168,8 +264,8 @@ def _send_login_link(request: Request, email: str, next_report: str | None = Non
     sent = emailer.send(email, f"Your {config.APP_NAME} sign-in link", html)
     if not sent and not config.RESEND_API_KEY and not config.IS_PRODUCTION:
         # Development mode only: no email service configured, so show the link on screen.
-        return message(request, "Sign-in link (test mode)", "Email isn't set up yet, so here is your sign-in link.", link, "Sign in")
-    return message(request, "Check your inbox", f"We've emailed a sign-in link to {email}. It works once, for one hour.")
+        return message(request, "Sign-in link (test mode)", "Email isn't set up yet, so here is your sign-in link.", link, "Sign in", icon_name="mail")
+    return message(request, "Check your inbox", f"We've emailed a sign-in link to {email}. It works once, for one hour.", icon_name="mail")
 
 
 def _use_token_once(token: str) -> bool:
@@ -210,18 +306,36 @@ def logout(request: Request):
 
 # ---------- dashboard ----------
 
+def _latest_view(user_id: int):
+    for r in db.list_reports(user_id):
+        if r["status"] == "done":
+            rep = db.get_report(r["token"])
+            if rep and rep["data"]:
+                return r["token"], report_view.build(rep["data"])
+    return None, None
+
+
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request):
     user = require_user(request)
     comps = [dict(c) | {"pages": db.count_pages(c["id"])} for c in db.list_competitors(user["id"])]
+    changes = db.recent_changes(user["id"], 60)
+    week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    report_token, latest = _latest_view(user["id"])
+    checked = [c["last_checked"] for c in comps if c["last_checked"]]
     return render(
         request,
         "dashboard.html",
         competitors=comps,
-        changes=db.recent_changes(user["id"], 40),
+        changes=changes,
+        changes_week=sum(1 for c in changes if (c["detected_at"] or "") >= week_ago),
+        categories=sorted({c["category"] for c in changes}),
         pending=len(db.pending_changes(user["id"])),
         digests=db.list_digests(user["id"]),
         reports=db.list_reports(user["id"]),
+        latest=latest,
+        latest_token=report_token,
+        last_checked=max(checked) if checked else None,
         max_competitors=plans.for_user(user).competitors,
         email_on=bool(config.RESEND_API_KEY),
     )
@@ -237,9 +351,11 @@ def add_competitor(request: Request, url: str = Form(...)):
     try:
         url = crawler.normalise_url(url)
     except ValueError as exc:
-        return message(request, "Check the address", str(exc), "/dashboard", "Back")
+        flash(request, f"Check the address: {exc}")
+        return RedirectResponse("/dashboard", status_code=303)
     cid = db.add_competitor(user["id"], url, crawler.domain_of(url))
     jobs.queue_check(cid, priority=tasks.INTERACTIVE)
+    flash(request, f"Added {crawler.domain_of(url)}. We're reading their site now.")
     return RedirectResponse("/dashboard", status_code=303)
 
 
@@ -247,6 +363,7 @@ def add_competitor(request: Request, url: str = Form(...)):
 def delete_competitor(request: Request, cid: int):
     user = require_user(request)
     db.delete_competitor(user["id"], cid)
+    flash(request, "Stopped watching that competitor.")
     return RedirectResponse("/dashboard", status_code=303)
 
 
@@ -257,7 +374,8 @@ def check_now(request: Request):
         return message(request, "Slow down a little", "Please wait a minute and try again.", "/dashboard", "Back", 429)
     for c in db.list_competitors(user["id"]):
         jobs.queue_check(c["id"], with_keywords=True, priority=tasks.INTERACTIVE)
-    return message(request, "Checking now", "We're reading your competitors' sites. Changes will appear on your dashboard in a few minutes.", "/dashboard", "Back to dashboard")
+    flash(request, "Checking your competitors now. New changes will show here in a few minutes.")
+    return RedirectResponse("/dashboard", status_code=303)
 
 
 @app.post("/digest-now")
@@ -267,7 +385,8 @@ def digest_now(request: Request):
         return message(request, "Slow down a little", "Please wait a minute and try again.", "/dashboard", "Back", 429)
     digest_id = jobs.send_digest(user)
     if digest_id is None:
-        return message(request, "No competitors yet", "Add a competitor first.", "/dashboard", "Back")
+        flash(request, "Add a competitor first, then we can build your digest.")
+        return RedirectResponse("/dashboard", status_code=303)
     return RedirectResponse(f"/digests/{digest_id}", status_code=303)
 
 
@@ -280,17 +399,25 @@ def view_digest(request: Request, digest_id: int):
     return HTMLResponse(d["html"])
 
 
+@app.get("/settings")
+def settings_page():
+    return RedirectResponse("/account", status_code=303)
+
+
 @app.post("/settings")
-def settings(request: Request, store_url: str = Form(""), digest_enabled: str = Form("")):
+def settings(request: Request, store_url: str = Form(""), digest_enabled: str = Form(""), next: str = Form("/account")):
     user = require_user(request)
+    back = _safe_next(next) or "/account"
     if store_url.strip():
         try:
             url = crawler.normalise_url(store_url)
             db.update_store(user["id"], url, user["store_name"] or crawler.domain_of(url))
         except ValueError as exc:
-            return message(request, "Check the address", str(exc), "/dashboard", "Back")
+            flash(request, f"Check the address: {exc}")
+            return RedirectResponse(back, status_code=303)
     db.set_digest_enabled(user["id"], digest_enabled == "on")
-    return RedirectResponse("/dashboard", status_code=303)
+    flash(request, "Settings saved.")
+    return RedirectResponse(back, status_code=303)
 
 
 # ---------- misc ----------
@@ -302,6 +429,7 @@ def bot(request: Request):
         "About our crawler",
         "CompetitorWatchBot reads public store pages (home page, sitemap and product pages) about once a day, "
         "waits between requests and follows robots.txt. To opt out, disallow CompetitorWatchBot in your robots.txt.",
+        icon_name="bot",
     )
 
 

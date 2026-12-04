@@ -1,28 +1,59 @@
-<!doctype html>
-<html lang="en">
+{% from "partials/icons.html" import icon, logo_mark %}<!doctype html>
+<html lang="en-GB">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}{{ app_name }}{% endblock %}</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <title>{% block title %}{{ app_name }}: see how you stack up against your competitors{% endblock %}</title>
+  <meta name="description" content="{% block description %}Enter your website. {{ app_name }} finds your real competitors, compares you side by side, and tells you in plain English what to fix and how to win their customers.{% endblock %}">
+  <meta name="theme-color" content="#3550ff">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233550ff'/%3E%3Cpath d='M6 22l6-6 5 5 9-11' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
   {% block head %}{% endblock %}
 </head>
-<body>
-  <header class="top">
-    <a class="brand" href="/">{{ app_name }}</a>
-    <nav>
-      <a href="/pricing">Pricing</a>
-      {% if user %}
-        <a href="/dashboard">Dashboard</a>
-        <a href="/account">Account</a>
-        {% if is_admin %}<a href="/admin">Admin</a>{% endif %}
-        <a href="/logout">Sign out</a>
-      {% else %}
-        <a href="/login">Sign in</a>
-      {% endif %}
-    </nav>
+<body class="{% block body_class %}{% endblock %}">
+  <a class="sr-only" href="#main">Skip to content</a>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="logo" href="/">{{ logo_mark() }} {{ app_name }}</a>
+      <button class="nav-toggle" aria-label="Menu" aria-expanded="false">{{ icon("menu", 22) }}</button>
+      <nav class="main-nav" aria-label="Main">
+        {% set here = request.url.path if request else "" %}
+        {% if user %}
+          <a href="/dashboard" class="{{ 'active' if here.startswith('/dashboard') }}">Dashboard</a>
+          <a href="/account" class="{{ 'active' if here.startswith('/account') }}">Account</a>
+          {% if is_admin %}<a href="/admin" class="{{ 'active' if here.startswith('/admin') }}">Admin</a>{% endif %}
+          <a href="/pricing" class="{{ 'active' if here.startswith('/pricing') }}">Plans</a>
+          <a href="/logout">Sign out</a>
+          <a class="btn btn-sm" href="/#start">New report</a>
+        {% else %}
+          <a href="/#how">How it works</a>
+          <a href="/sample" class="{{ 'active' if here.startswith('/sample') }}">Sample report</a>
+          <a href="/pricing" class="{{ 'active' if here.startswith('/pricing') }}">Pricing</a>
+          <a href="/login" class="{{ 'active' if here.startswith('/login') }}">Sign in</a>
+          <a class="btn btn-sm" href="/#start">Get my free report</a>
+        {% endif %}
+      </nav>
+    </div>
   </header>
-  <main>{% block content %}{% endblock %}</main>
-  <footer>Search figures are estimates from DataForSEO. Store data is read from each site's public pages.</footer>
+  <main id="main">
+  {% if flash %}<div class="wrap" style="padding-top:18px"><div class="alert good" role="status">{{ icon("check", 18) }}<div>{{ flash }}</div></div></div>{% endif %}
+  {% block content %}{% endblock %}</main>
+  {% block footer %}
+  <footer class="site-foot">
+    <div class="wrap">
+      <div class="cols">
+        <div>
+          <a class="logo" href="/">{{ logo_mark() }} {{ app_name }}</a>
+          <p style="margin-top:12px;max-width:320px">Know your competitors. Fix what matters. Win their customers. Built for small online shops, in plain English.</p>
+        </div>
+        <div><h4>Product</h4><a href="/#start">Free report</a><a href="/sample">Sample report</a><a href="/pricing">Pricing</a><a href="/#extension">Chrome extension</a></div>
+        <div><h4>Account</h4>{% if user %}<a href="/dashboard">Dashboard</a><a href="/account">Account</a><a href="/logout">Sign out</a>{% else %}<a href="/login">Sign in</a><a href="/pricing">Start free trial</a>{% endif %}</div>
+        <div><h4>About</h4><a href="/bot">Our crawler</a><a href="/#faq">FAQ</a></div>
+      </div>
+      <p class="fine">Search figures are estimates from third-party data (DataForSEO). Store data is read from each site's public pages. © {{ year }} {{ app_name }}.</p>
+    </div>
+  </footer>
+  {% endblock %}
+  <script src="/static/app.js?v={{ asset_v }}" defer></script>
 </body>
 </html>
