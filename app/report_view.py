@@ -7,7 +7,10 @@ only read the dict that `build()` returns.
 
 from __future__ import annotations
 
+import re
 from typing import Any
+
+_STOP = {"your", "page", "pages", "with", "that", "this", "have", "from", "they", "make", "sure", "home", "product", "products", "google", "show", "shows"}
 
 CURRENCY = {"GBP": "£", "USD": "$", "EUR": "€", "AUD": "A$", "CAD": "C$"}
 
@@ -17,7 +20,7 @@ METRICS = [
     {"key": "keywords", "label": "Keywords", "short": "Keywords", "help": "Google searches the site shows up for.", "higher": True, "search": True},
     {"key": "top3", "label": "Top 3 rankings", "short": "Top 3", "help": "Searches where the site is in Google's top 3.", "higher": True, "search": True},
     {"key": "top10", "label": "Page-one rankings", "short": "Top 10", "help": "Searches where the site is on Google's first page.", "higher": True, "search": True},
-    {"key": "ref_domains", "label": "Sites linking to them", "short": "Links", "help": "Other websites that link to the site (referring domains). More links usually means higher rankings.", "higher": True, "search": True},
+    {"key": "ref_domains", "label": "Sites linking in", "short": "Links", "help": "Other websites that link to the site (referring domains). More links usually means higher rankings.", "higher": True, "search": True},
     {"key": "ai_share", "label": "AI answers share", "short": "AI share", "help": "How often AI assistants (ChatGPT, Gemini, Google AI) mention the site when shoppers ask for recommendations.", "higher": True, "search": False, "pct": True},
     {"key": "score", "label": "SEO health", "short": "SEO", "help": "Our 0-100 check of the home page and product pages.", "higher": True, "search": False},
     {"key": "products", "label": "Products", "short": "Products", "help": "Products listed in the site's sitemap.", "higher": True, "search": False},
@@ -282,7 +285,7 @@ def _price_position(you: dict, others: list[dict]) -> dict | None:
     theirs = [r["price_median"] for r in others if r["price_median"] is not None]
     if mine is None or not theirs:
         return None
-    avg = sum(theirs) / len(theirs)
+    avg = round(sum(theirs) / len(theirs))
     diff = round(100 * (mine - avg) / avg) if avg else 0
     if diff <= -10:
         word, tone = "cheaper", "good"
@@ -307,18 +310,21 @@ def _improvements(advice: dict, audit: dict | None) -> list[dict]:
             "area": imp.get("area") or imp.get("category"),
             "evidence": imp.get("evidence") or [],
         })
-    # Add failed SEO checks the advice didn't already mention.
-    seen = " ".join(i["title"].lower() for i in items)
+    # Add serious SEO problems the advice didn't already cover (matched by shared words).
+    def words(text: str) -> set[str]:
+        return {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", text.lower())} - _STOP
+    covered = [words(i["title"] + " " + i["why"]) for i in items]
     for c in (audit or {}).get("checks", []):
         if len(items) >= 8:
             break
-        if c["status"] == "pass" or c["title"].lower() in seen:
+        if c["status"] == "pass" or (c["status"] == "warn" and c["impact"] == "low"):
             continue
-        if c["status"] == "warn" and c["impact"] == "low":
+        w = words(c["title"] + " " + c["why"])
+        if any(len(w & seen) >= 3 for seen in covered):
             continue
+        covered.append(w)
         items.append({
-            "title": f"Fix: {c['title'].lower()}" if not c["title"].lower().startswith(("fix", "add", "make")) else c["title"],
-            "why": c["why"], "how": c["how"],
+            "title": c["title"], "why": c["why"], "how": c["how"],
             "impact": "high" if c["impact"] in ("high", "critical") else "medium",
             "effort": "quick", "area": "SEO", "evidence": [],
         })
@@ -362,7 +368,7 @@ def _ai(data: dict, rows: list[dict]) -> dict | None:
     for s in share:
         s["is_you"] = s.get("domain") == you
         s["bar"] = round(100 * (_num(s.get("share_pct")) or 0) / top)
-    engines = {"chatgpt": "ChatGPT", "gemini": "Gemini", "google_ai_overview": "Google AI Overviews", "perplexity": "Perplexity", "claude": "Claude"}
+    engines = {**{"chatgpt": "ChatGPT", "gemini": "Gemini", "google_ai_overview": "Google AI Overviews", "perplexity": "Perplexity", "claude": "Claude"}, **(ai.get("engine_labels") or {})}
     prompts = []
     for p in (ai.get("prompts") or [])[:8]:
         res = p.get("results") or {}
@@ -378,6 +384,8 @@ def _ai(data: dict, rows: list[dict]) -> dict | None:
         "share": share,
         "engines": [engines.get(e, e) for e in ai.get("engines") or []],
         "prompts": prompts,
+        "answers_checked": ai.get("answers_checked"),
+        "elsewhere": (ai.get("often_cited_elsewhere") or [])[:6],
         "you_share": next((_num(s.get("share_pct")) for s in share if s["is_you"]), 0) or 0,
     }
 
@@ -453,4 +461,6 @@ def build(data: dict) -> dict:
         "ai": _ai(data, rows),
         "price_matches": data.get("price_matches") or [],
         "evidence": data.get("evidence") or [],
+        "excluded": data.get("excluded_sites") or [],
+        "grounding": advice.get("grounding") or None,
     }

@@ -15,7 +15,7 @@
     <ul class="progress-list">
       {% for s in steps %}
       <li class="{{ 'done' if loop.index0 < step else ('now' if loop.index0 == step) }}">
-        <span class="ico">{% if loop.index0 < step %}{{ icon("check", 13) }}{% endif %}</span>{{ s }}
+        <span class="ico"></span>{{ s }}
       </li>
       {% endfor %}
     </ul>

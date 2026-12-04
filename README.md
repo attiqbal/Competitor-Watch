@@ -16,7 +16,10 @@ A simple tool for UK Shopify store owners:
 |---|---|
 | Web app | One Python app (FastAPI) with plain HTML pages. No separate frontend. |
 | Database | One SQLite file (`data/app.db`). No database server. |
-| Scheduler | Runs inside the app: a daily check at 3am and the digest on Monday 8am (UK time). No queue, no Redis. |
+| Background jobs | A small job queue stored in the same SQLite file, with retries, run by worker threads inside the app. A scheduler queues the daily checks, the weekly digest and a nightly backup. No Redis. |
+| Accounts | Sign-in by single-use email link. Account page with plan, billing, data export and delete. |
+| Payments | Stripe Checkout and customer portal: Free, Starter £19, Growth £49 (14-day trial), Agency £129. |
+| Production | Rate limits, security headers, cross-site form protection, request ids in logs, optional Sentry, CI on every PR. |
 | Competitor data | Reads each store's public home page, `sitemap.xml` and product pages (not Shopify's `.json` feeds). Respects robots.txt. |
 | Search data | [DataForSEO](https://dataforseo.com): finds competitors, traffic estimates, keyword rankings. Optional. |
 | AI | Claude writes the advice and the digest explanations. Optional: without a key it uses simple rules. |
@@ -42,9 +45,21 @@ See [SETUP.md](SETUP.md) for step-by-step instructions (about 20 minutes, ~£6/m
 ## Tests
 
 ```sh
-. .venv/bin/activate && python -m pytest -q          # app tests (uses a fake local shop)
+. .venv/bin/activate && python -m pytest -q          # app tests (uses a fake local shop and fake Stripe)
 node tests/extension/test_audit.js                     # extension check (needs Playwright)
 ```
+
+## Web app pages
+
+Server-rendered pages (Jinja) with one stylesheet (`app/static/style.css`) and a small script (`app/static/app.js`). No build step.
+
+- `/` landing page with the "enter your website" form (`?url=` and `?competitors=` prefill it)
+- `/r/<token>` the report: a live progress screen while it runs, then scorecard, your rank, fixes, how to win each competitor's customers, missed searches, SEO health, AI answers and price check
+- `/sample` a made-up report (`app/demo.py`) so visitors can see what they'll get
+- `/dashboard`, `/account`, `/pricing`
+- `app/report_view.py` turns the report data into what the page shows; every field is optional
+
+Screenshots: `node scripts/screenshots.js http://localhost:8000 out/` (seed a demo account first with `python -m scripts.seed_demo you@example.com`).
 
 ## Code map
 
@@ -54,8 +69,17 @@ node tests/extension/test_audit.js                     # extension check (needs 
 - `app/diff.py` – spots what changed between two checks
 - `app/seo.py` – DataForSEO: competitors, rankings, keyword gaps
 - `app/ai.py` – Claude: advice and digest wording
-- `app/jobs.py` – daily check, weekly digest, scheduler
-- `app/db.py` – the SQLite tables
+- `app/jobs.py` – daily check, weekly digest, scheduler, job handlers
+- `app/tasks.py` – the background job queue (retries, priorities, survives restarts)
+- `app/plans.py` – plans, prices and limits
+- `app/billing.py` – Stripe checkout, portal and webhook
+- `app/account.py` – account page, data export, delete account
+- `app/admin.py` – `/admin`: users, plans, jobs, backups
+- `app/security.py` – rate limits, security headers, cross-site form protection, request ids
+- `app/observability.py` – logging and Sentry
+- `app/web.py` – shared page helpers (templates, signed-in user)
+- `app/db.py` – the SQLite tables; `app/migrate.py` – numbered schema changes
+- `app/backup.py` – nightly database backup
 - `extension/` – the Chrome extension
 
 ## Known limits of this first version

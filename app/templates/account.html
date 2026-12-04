@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Your account – {{ app_name }}{% endblock %}
+{% block content %}
+<div class="wrap page">
+  <div class="app-head"><div><h1>Your account</h1><p>Signed in as {{ user.email }}</p></div></div>
+  <div class="settings-grid">
+    <nav class="settings-nav" aria-label="Account sections">
+      <a href="#plan" class="on">Plan &amp; billing</a>
+      <a href="#store">Your shop</a>
+      <a href="#emails">Emails</a>
+      <a href="#security">Security &amp; data</a>
+    </nav>
+    <div>
+      <section class="card" id="plan">
+        <div class="card-head">
+          <div><h2>{{ plan.name }} plan</h2><p>{{ plan.blurb }}</p></div>
+          {% if plan.paid %}<span class="right badge good">£{{ plan.monthly_gbp }}/month</span>{% endif %}
+        </div>
+        {% if user.subscription_status == 'trialing' %}<div class="alert info">{{ icon("clock", 18) }}<div>You're on a free trial until <b>{{ (user.current_period_end or '')[:10] }}</b>. Cancel before then and you won't be charged.</div></div>{% endif %}
+        {% if user.subscription_status == 'past_due' %}<div class="alert warn">{{ icon("alert", 18) }}<div>Your last payment didn't go through. Please update your card to keep your plan.</div></div>{% endif %}
+        <div class="grid-2" style="gap:12px">
+          <div class="kpi" style="box-shadow:none"><div class="k-label">Competitors watched</div><div class="k-val">{{ competitors_used }} <small>of {{ plan.competitors }}</small></div>
+            <div class="bar {{ 'warn' if competitors_used >= plan.competitors }}"><i style="width:{{ [100, (100 * competitors_used / plan.competitors)|round]|min if plan.competitors else 0 }}%"></i></div></div>
+          <div class="kpi" style="box-shadow:none"><div class="k-label">Store reports this month</div><div class="k-val">{{ reports_used }} <small>of {{ plan.reports_per_month }}</small></div>
+            <div class="bar {{ 'warn' if reports_used >= plan.reports_per_month }}"><i style="width:{{ [100, (100 * reports_used / plan.reports_per_month)|round]|min if plan.reports_per_month else 0 }}%"></i></div></div>
+        </div>
+        <ul class="list-plain" style="margin-top:12px">
+          <li>{{ icon("refresh", 16) }}<span class="grow">Competitor checks</span><b>{{ 'Every day' if plan.daily_checks else 'Once a week' }}</b></li>
+          <li>{{ icon("mail", 16) }}<span class="grow">Digest email</span><b>{{ plan.digest|title }}</b></li>
+          <li>{{ icon("trend", 16) }}<span class="grow">Google rankings tracked</span><b>{{ (plan.keyword_tracking ~ ' keywords per competitor') if plan.keyword_tracking else 'Not included' }}</b></li>
+          {% if user.current_period_end and user.subscription_status != 'trialing' %}<li>{{ icon("clock", 16) }}<span class="grow">Renews</span><b>{{ user.current_period_end[:10] }}</b></li>{% endif %}
+        </ul>
+        <div class="row" style="margin-top:16px">
+          <a class="btn" href="/pricing">{{ icon("sparkles", 16) }} {{ 'Change plan' if plan.paid else 'Upgrade' }}</a>
+          {% if user.stripe_customer_id and billing_on %}
+          <form method="post" action="/billing/portal"><button class="btn btn-ghost">{{ icon("credit", 16) }} Manage billing and invoices</button></form>
+          {% endif %}
+        </div>
+      </section>
+
+      <form method="post" action="/settings" data-loading>
+        <input type="hidden" name="next" value="/account">
+        <section class="card" id="store">
+          <div class="card-head"><div><h2>Your shop</h2><p>The site we compare against your competitors.</p></div></div>
+          <label class="field">Website address
+            <span class="hint">Your shop's home page, for example yourstore.co.uk</span>
+            <input name="store_url" value="{{ (user.store_url or '')|replace('https://', '') }}" placeholder="yourstore.co.uk" inputmode="url">
+          </label>
+        </section>
+        <section class="card" id="emails">
+          <div class="card-head"><div><h2>Emails</h2><p>Sent to {{ user.email }}.</p></div></div>
+          <div class="setting-row">
+            <div class="st"><b>Competitor digest ({{ plan.digest }})</b><span>What your competitors changed, and what to do about it.</span></div>
+            <label class="switch"><input type="checkbox" name="digest_enabled" {% if user.digest_enabled %}checked{% endif %}><i></i><span class="sr-only">Competitor digest</span></label>
+          </div>
+          <div class="row" style="margin-top:6px"><button class="btn" type="submit">Save changes</button></div>
+        </section>
+      </form>
+
+      <section class="card" id="security">
+        <div class="card-head"><div><h2>Security and your data</h2></div></div>
+        <div class="setting-row">
+          <div class="st"><b>Sign out on all devices</b><span>Useful if you signed in on a shared computer.</span></div>
+          <form method="post" action="/account/sign-out-everywhere"><button class="btn btn-ghost">{{ icon("logout", 16) }} Sign out everywhere</button></form>
+        </div>
+        <div class="setting-row">
+          <div class="st"><b>Download my data</b><span>Everything we store about you, as a file.</span></div>
+          <a class="btn btn-ghost" href="/account/export">Download</a>
+        </div>
+        <div class="setting-row" style="align-items:flex-start">
+          <div class="st"><b>Delete my account</b><span>Deletes your competitors, history, digests and reports, and cancels your subscription. It can't be undone.</span>
+            <details style="margin-top:10px"><summary class="small" style="cursor:pointer;color:var(--bad);font-weight:600">I want to delete my account</summary>
+              <form method="post" action="/account/delete" class="inline-form" style="margin-top:10px">
+                <input name="confirm" placeholder="Type {{ user.email }} to confirm" autocomplete="off" required aria-label="Type your email to confirm">
+                <button class="btn btn-danger">{{ icon("trash", 16) }} Delete</button>
+              </form>
+            </details>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}

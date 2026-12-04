@@ -102,7 +102,7 @@
       </section>
 
       <section class="card">
-        <div class="card-head"><div><h2>Weekly digest</h2><p>{% if user.digest_enabled %}Arrives Monday morning{% else %}Switched off{% endif %}</p></div>
+        <div class="card-head"><div><h2>{{ (plan.digest if plan else "weekly")|capitalize }} digest</h2><p>{% if user.digest_enabled %}{{ "Arrives Monday morning" if not plan or plan.digest == "weekly" else "Arrives at the start of each month" }}{% else %}Switched off{% endif %}</p></div>
           <form class="right" method="post" action="/settings"><input type="hidden" name="next" value="/dashboard">
             <label class="switch" title="Email me the weekly digest"><input type="checkbox" name="digest_enabled" {% if user.digest_enabled %}checked{% endif %} onchange="this.form.submit()"><i></i><span class="sr-only">Email me the weekly digest</span></label>
             <noscript><button class="btn btn-sm">Save</button></noscript></form></div>

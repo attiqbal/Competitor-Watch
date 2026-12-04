@@ -20,7 +20,8 @@
         {% set here = request.url.path if request else "" %}
         {% if user %}
           <a href="/dashboard" class="{{ 'active' if here.startswith('/dashboard') }}">Dashboard</a>
-          <a href="/settings" class="{{ 'active' if here.startswith('/settings') }}">Settings</a>
+          <a href="/account" class="{{ 'active' if here.startswith('/account') }}">Account</a>
+          {% if is_admin %}<a href="/admin" class="{{ 'active' if here.startswith('/admin') }}">Admin</a>{% endif %}
           <a href="/pricing" class="{{ 'active' if here.startswith('/pricing') }}">Plans</a>
           <a href="/logout">Sign out</a>
           <a class="btn btn-sm" href="/#start">New report</a>
@@ -46,7 +47,7 @@
           <p style="margin-top:12px;max-width:320px">Know your competitors. Fix what matters. Win their customers. Built for small online shops, in plain English.</p>
         </div>
         <div><h4>Product</h4><a href="/#start">Free report</a><a href="/sample">Sample report</a><a href="/pricing">Pricing</a><a href="/#extension">Chrome extension</a></div>
-        <div><h4>Account</h4>{% if user %}<a href="/dashboard">Dashboard</a><a href="/settings">Settings</a><a href="/logout">Sign out</a>{% else %}<a href="/login">Sign in</a><a href="/pricing">Start free trial</a>{% endif %}</div>
+        <div><h4>Account</h4>{% if user %}<a href="/dashboard">Dashboard</a><a href="/account">Account</a><a href="/logout">Sign out</a>{% else %}<a href="/login">Sign in</a><a href="/pricing">Start free trial</a>{% endif %}</div>
         <div><h4>About</h4><a href="/bot">Our crawler</a><a href="/#faq">FAQ</a></div>
       </div>
       <p class="fine">Search figures are estimates from third-party data (DataForSEO). Store data is read from each site's public pages. © {{ year }} {{ app_name }}.</p>

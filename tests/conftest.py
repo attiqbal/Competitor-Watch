@@ -87,6 +87,18 @@ def shop():
 
 @pytest.fixture(autouse=True)
 def fresh_db(tmp_path):
+    from app import security
+
     config.DATABASE_PATH = str(tmp_path / "test.db")
     db.init()
+    security.limiter.reset()
     yield
+
+
+def sign_in(client, email="owner@shop.co.uk", next_path=""):
+    """Sign in through the real email-link flow (test mode shows the link on screen)."""
+    import re
+
+    r = client.post("/login", data={"email": email, "next": next_path})
+    link = re.search(r'href="(http[^"]+/auth\?t=[^"]+)"', r.text).group(1)
+    return client.get(link.split("8000", 1)[-1], follow_redirects=False), link.split("8000", 1)[-1]

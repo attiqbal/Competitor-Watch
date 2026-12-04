@@ -62,7 +62,26 @@ USER_AGENT = env(
 CHECK_HOUR = int(env("CHECK_HOUR", "3"))          # daily check of competitor pages
 DIGEST_DAY = env("DIGEST_DAY", "mon")              # weekly digest day
 DIGEST_HOUR = int(env("DIGEST_HOUR", "8"))
+WEEKLY_CHECK_HOUR = int(env("WEEKLY_CHECK_HOUR", "20"))  # the evening before the digest
+MAINTENANCE_HOUR = int(env("MAINTENANCE_HOUR", "2"))     # nightly backup and clean-up
 ENABLE_SCHEDULER = env("ENABLE_SCHEDULER", "1") == "1"
+ENABLE_WORKERS = env("ENABLE_WORKERS", "1") == "1"   # background job threads
+
+# Production = served over https. Turns on secure cookies, HSTS, and the checks below.
+IS_PRODUCTION = APP_URL.startswith("https") or env("ENVIRONMENT") == "production"
 
 # Admin: comma-separated emails allowed to see /admin
 ADMIN_EMAILS = {e.strip().lower() for e in env("ADMIN_EMAILS").split(",") if e.strip()}
+
+
+def check_production_settings() -> None:
+    """Refuse to start a public server with settings that would make it unsafe."""
+    if not IS_PRODUCTION:
+        return
+    problems = []
+    if SECRET_KEY in ("", "dev-only-change-me", "change-me-to-a-long-random-string") or len(SECRET_KEY) < 32:
+        problems.append("SECRET_KEY must be a random string of at least 32 characters")
+    if not RESEND_API_KEY:
+        problems.append("RESEND_API_KEY is needed in production, or nobody can sign in")
+    if problems:
+        raise RuntimeError("Unsafe production settings: " + "; ".join(problems))

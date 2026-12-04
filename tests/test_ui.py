@@ -17,8 +17,10 @@ def test_public_pages_render():
             assert text in sample.text, text
         pricing = client.get("/pricing")
         assert "Most popular" in pricing.text and "£49" in pricing.text
-        assert "Start your free Growth trial" in client.get("/login?plan=growth").text
+        assert "Sign in or create an account" in client.get("/login").text
         assert client.get("/extension").status_code == 200
+        r = client.get("/?url=shop.co.uk&competitors=a.com,b.com&utm_source=extension")
+        assert 'value="shop.co.uk"' in r.text and "a.com\nb.com</textarea>" in r.text
 
 
 def test_empty_and_bad_urls_show_friendly_errors():
@@ -37,8 +39,9 @@ def test_status_endpoint_and_unknown_report():
 
 def test_settings_requires_login_and_saves(tmp_path):
     with TestClient(app) as client:
-        r = client.get("/settings", follow_redirects=False)
+        r = client.get("/account", follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == "/login"
+        assert client.get("/settings", follow_redirects=False).headers["location"] == "/account"
 
 
 def test_view_handles_minimal_data():

@@ -122,7 +122,7 @@
     const yearly = b.dataset.period === "year";
     $$("[data-monthly]").forEach((el) => { el.textContent = yearly ? el.dataset.yearly : el.dataset.monthly; });
     $$("[data-per]").forEach((el) => { el.textContent = yearly ? el.dataset.perYear : el.dataset.per; });
-    $$("input[name=period]").forEach((i) => { i.value = yearly ? "year" : "month"; });
+    $$("input[data-interval]").forEach((i) => { i.value = yearly && !i.hasAttribute("data-no-yearly") ? "year" : "month"; });
   }));
 
   // Confirm dangerous actions without a browser dialog where we can

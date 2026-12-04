@@ -166,12 +166,17 @@
       <ul class="list-plain" style="margin-top:8px">{% for r in whys %}<li><b class="nowrap">{{ r.domain }}</b><span class="muted small">{{ r.why_competitor }}</span></li>{% endfor %}</ul>
     </details>
     {% endif %}
+    {% if v.excluded %}
+    <details style="margin-top:10px"><summary class="muted small" style="cursor:pointer;font-weight:600">Not counted as competitors ({{ v.excluded|length }})</summary>
+      <ul class="list-plain" style="margin-top:8px">{% for e in v.excluded %}<li><b class="nowrap">{{ e.domain }}</b><span class="muted small">{{ e.reason }}</span></li>{% endfor %}</ul>
+    </details>
+    {% endif %}
   </section>
 
   {# ---------- fixes ---------- #}
   <section class="card report-section" id="fixes">
     <div class="card-head">
-      <div><h2>What to fix first</h2><p>Ordered by how much it should help and how quick it is. Tick them off as you go.</p></div>
+      <div><h2>What to fix first</h2><p>Ordered by how much it should help and how quick it is. Tick them off as you go.{% if v.grounding and v.grounding.checked %} <span class="badge good">{{ icon("check", 12) }} Every point checked against your data</span>{% endif %}</p></div>
       <div class="right fix-progress"><div class="bar good"><i data-fix-bar style="width:0"></i></div><span data-fix-label>0 of {{ v.improvements|length }} done</span></div>
     </div>
     <ol class="fix-list" data-fixes="{{ token }}">
@@ -248,7 +253,7 @@
           <tr>
             <td><span class="kwd">{{ g.keyword }}</span>{% if g.intent %} <span class="badge {{ 'good' if g.intent in ('buy','transactional','commercial') }}">{{ {"buy":"Buyers","transactional":"Buyers","commercial":"Comparing","learn":"Researching","informational":"Researching"}.get(g.intent, g.intent) }}</span>{% endif %}</td>
             <td class="r num" data-v="{{ g.volume or 0 }}"><div class="vol">{{ compact(g.volume) }}<div class="bar"><i style="width:{{ g.bar }}%"></i></div></div></td>
-            <td class="r num" data-v="{{ g.your_rank or 999 }}">{% if g.your_rank %}#{{ g.your_rank }}{% else %}<span class="muted">Not ranking</span>{% endif %}</td>
+            <td class="r num" data-v="{{ g.your_rank or 999 }}">{% if g.your_rank %}#{{ g.your_rank }}{% else %}<span class="muted nowrap">Not ranking</span>{% endif %}</td>
             <td class="small">{% for c in g.competitors %}<span class="nowrap">{{ c.domain }} <b>#{{ c.rank }}</b></span>{{ ", " if not loop.last }}{% endfor %}</td>
             {% if g.opportunity is not none %}<td class="r" data-v="{{ g.opportunity }}"><span class="opp {{ 'hi' if g.opportunity >= 70 else ('md' if g.opportunity >= 45 else 'lo') }}">{{ g.opportunity|int }}</span></td>{% endif %}
           </tr>
@@ -314,6 +319,7 @@
     </div>
     {% endfor %}
     {% endif %}
+    {% if v.ai.elsewhere %}<p class="muted small" style="margin:14px 0 0">Also often named in these answers: {% for e in v.ai.elsewhere %}<b>{{ e.domain }}</b>{% if e.answers %} ({{ e.answers }}){% endif %}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
   </section>
   {% endif %}
 

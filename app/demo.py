@@ -59,9 +59,9 @@ SAMPLE = {
     "you": {
         "domain": "lumenhollow.co.uk", "url": "https://lumenhollow.co.uk",
         "traffic": 2600, "keywords": 610, "top3": 14, "top10": 72,
-        "backlinks": {"referring_domains": 46, "backlinks": 310, "domain_rank": 18},
+        "backlinks": {"referring_domains": 134, "backlinks": 780, "domain_rank": 27},
         "ai_visibility": {"mentions": 2, "prompts_total": 24, "share_pct": 8},
-        "site": _site("Lumen Hollow", "Hand-poured soy candles made in Devon. Free UK delivery over £40.", "Candles made slowly", 64, 12, 24, 48, priced=5),
+        "site": _site("Lumen Hollow", "Hand-poured soy candles made in Devon. Free UK delivery over £40.", "Candles made slowly", 142, 12, 24, 48, priced=5),
         "seo_audit": _audit(64, {"Indexability": 92, "Content": 58, "Images": 47, "Links": 75, "Ecommerce": 51, "Social": 60, "Technical": 63, "AI readiness": 40}, YOU_FINDINGS),
         "top_keywords": [{"keyword": "devon candles", "rank": 2, "volume": 320}, {"keyword": "soy wax melts", "rank": 7, "volume": 2900}],
     },

@@ -113,8 +113,16 @@ def session():
 
 
 def init() -> None:
+    from app import migrate
+
     with session() as conn:
         conn.executescript(SCHEMA)
+    conn = connect()
+    conn.isolation_level = None  # migrations manage their own transactions
+    try:
+        migrate.run(conn)
+    finally:
+        conn.close()
 
 
 # ---------- users ----------
