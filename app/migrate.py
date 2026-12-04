@@ -96,7 +96,74 @@ def _m3_report_owner_ip(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_ip_created ON reports (client_ip, created_at)")
 
 
-def _m4_crawl_signatures(conn: sqlite3.Connection) -> None:
+def _m4_results_tracking(conn: sqlite3.Connection) -> None:
+    # Before-and-after tracking of the owner's own site (app/progress.py).
+    _script(conn,
+        """
+        -- Your site's scores at a point in time: from a report (the baseline) or the weekly re-check.
+        CREATE TABLE IF NOT EXISTS site_snapshots (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            domain TEXT NOT NULL,
+            taken_at TEXT NOT NULL,
+            source TEXT NOT NULL,            -- report | weekly | manual
+            report_token TEXT,
+            seo_score INTEGER,
+            aeo_score INTEGER,
+            traffic INTEGER,                 -- DataForSEO estimate; their data refreshes every few weeks
+            keywords INTEGER,
+            failing TEXT NOT NULL DEFAULT '[]'  -- JSON list of audit rule ids still failing
+        );
+        CREATE INDEX IF NOT EXISTS idx_snapshots_user ON site_snapshots (user_id, taken_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_snapshots_report ON site_snapshots (user_id, report_token)
+            WHERE report_token IS NOT NULL;
+
+        -- Searches we check on Google for you every week.
+        CREATE TABLE IF NOT EXISTS tracked_keywords (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            keyword TEXT NOT NULL,
+            volume INTEGER,
+            source TEXT NOT NULL,            -- ranking | gap | manual
+            added_at TEXT NOT NULL,
+            UNIQUE (user_id, keyword)
+        );
+
+        -- One Google position check. source 'labs' = DataForSEO's monthly database (baseline only),
+        -- 'serp' = a live check of Google's results.
+        CREATE TABLE IF NOT EXISTS rank_checks (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            keyword TEXT NOT NULL,
+            source TEXT NOT NULL,
+            task_id TEXT,
+            status TEXT NOT NULL,            -- pending | done | failed
+            rank INTEGER,                    -- NULL with status done = not in the results we read
+            url TEXT,
+            depth INTEGER,
+            posted_at TEXT NOT NULL,
+            checked_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_rank_checks_user ON rank_checks (user_id, keyword, checked_at);
+        CREATE INDEX IF NOT EXISTS idx_rank_checks_pending ON rank_checks (status, posted_at);
+
+        -- Fixes the owner ticked as done on a report.
+        CREATE TABLE IF NOT EXISTS applied_fixes (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            report_token TEXT NOT NULL,
+            fix_key TEXT NOT NULL,
+            title TEXT NOT NULL,
+            rule_id TEXT,
+            detail TEXT,
+            applied_at TEXT NOT NULL,
+            UNIQUE (user_id, report_token, fix_key)
+        );
+        """
+    )
+
+
+def _m5_crawl_signatures(conn: sqlite3.Connection) -> None:
     # Shopify crawler-access signatures a store owner saved for their own store (app/crawl_access.py).
     _script(conn,
         """
@@ -118,7 +185,8 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _m1_accounts_and_billing,
     _m2_jobs,
     _m3_report_owner_ip,
-    _m4_crawl_signatures,
+    _m4_results_tracking,
+    _m5_crawl_signatures,
 ]
 
 

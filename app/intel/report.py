@@ -17,6 +17,7 @@ from typing import Callable
 
 from app import crawler, fetch
 from app.intel import advice as advice_mod
+from app.intel import opportunities
 from app.intel import dataforseo, discovery, evidence, niche as niche_mod, pricing, visibility
 
 log = logging.getLogger(__name__)
@@ -118,6 +119,13 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
     competitors = finalists[:MAX_TOTAL_COMPETITORS]
     report["excluded_sites"] = found["excluded"][:10]
 
+    # Words that say what you sell, and every site's own name, so missed searches stay on-topic and brand-free.
+    my_brands = opportunities.own_brand_stems(domain, niche.get("brand_words") or [], my_site)
+    all_brands = my_brands | {
+        b for c in competitors
+        for b in opportunities.brand_stems(c["domain"], [visibility.brand_name(c["domain"], (c.get("site") or {}).get("title"))])}
+    vocab = opportunities.vocabulary(niche, my_site, list(my_rankings), my_brands)
+
     # 3. Compare
     if search and competitors:
         step("Comparing search performance")
@@ -130,24 +138,26 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
                         c.setdefault(k, v)
 
         step("Finding searches your competitors win")
-        gaps: dict[str, dict] = {}
+        gap_rows: dict[str, list[dict]] = {}
+        gaps = []
         for c in competitors[:3]:
             theirs = _soft(notes, f"Rankings for {c['domain']}", dataforseo.ranked_keywords, c["domain"], limit=100) or {}
             c["top_keywords"] = sorted(({"keyword": k, **v} for k, v in theirs.items()), key=lambda x: x.get("volume") or 0, reverse=True)[:10]
-            for row in _soft(notes, f"Keyword gap with {c['domain']}", dataforseo.keyword_gap, c["domain"], domain, default=[]) or []:
-                g = gaps.setdefault(row["keyword"], {
-                    "keyword": row["keyword"], "volume": row.get("volume") or 0, "intent": row.get("intent"),
-                    "difficulty": row.get("difficulty"), "your_rank": (my_rankings.get(row["keyword"]) or {}).get("rank"),
-                    "competitors": [],
-                })
-                g["competitors"].append({"domain": c["domain"], "rank": row.get("rank")})
-        report["keyword_gaps"] = rank_gaps(list(gaps.values()))
+            gap_rows[c["domain"]] = _soft(notes, f"Keyword gap with {c['domain']}", dataforseo.keyword_gap, c["domain"], domain, default=[]) or []
+        gaps, dropped = opportunities.clean_gaps(gap_rows, you=domain, my_rankings=my_rankings, vocab=vocab, brands=all_brands, own_brands=my_brands)
+        gaps = rank_gaps(gaps, limit=None)
+        report["keyword_gaps"] = gaps[:15]
+        report["keyword_gaps_dropped"] = dropped
 
         step("Checking backlinks")
         for c in [me] + competitors:
             bl = _soft(notes if c is me else [], f"Backlinks for {c['domain']}", dataforseo.backlinks, c["domain"])
             if bl:
                 c["backlinks"] = bl
+
+    if search:  # all the cleaned gaps, not just the 15 shown, so close variants can be grouped
+        report["opportunities"] = opportunities.build(
+            domain=domain, my_rankings=my_rankings, gaps=gaps, own_brands=my_brands, site=my_site, vocab=vocab)
 
     # AI answers
     if search:
@@ -206,15 +216,20 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
     return report
 
 
-def rank_gaps(gaps: list[dict], limit: int = 15) -> list[dict]:
-    """Order missed searches by opportunity: volume, how easy it is, and how buyer-like the intent is."""
+def rank_gaps(gaps: list[dict], limit: int | None = 15) -> list[dict]:
+    """Order missed searches by opportunity: volume, how easy it is, how buyer-like the intent is and how
+    on-topic it is. The score is scaled 0-100 against the best one, which is how the report labels it."""
     intent_weight = {"transactional": 1.3, "commercial": 1.2, "navigational": 0.3, "informational": 0.8}
     for g in gaps:
         diff = g.get("difficulty")
         ease = 1 - (diff / 100) * 0.7 if isinstance(diff, (int, float)) else 0.75
         best = min((c["rank"] for c in g["competitors"] if c.get("rank")), default=20)
         g["competitors"].sort(key=lambda c: c.get("rank") or 99)
-        g["opportunity"] = int(round((g.get("volume") or 0) * ease * intent_weight.get(g.get("intent") or "", 1.0) * (1.2 if best <= 3 else 1.0)))
+        g["_raw"] = ((g.get("volume") or 0) * ease * intent_weight.get(g.get("intent") or "", 1.0)
+                     * (1.2 if best <= 3 else 1.0) * (g.get("relevance") or 1.0))
+    top = max((g["_raw"] for g in gaps), default=0)
+    for g in gaps:
+        g["opportunity"] = int(round(100 * g.pop("_raw") / top)) if top else 0
     return sorted(gaps, key=lambda g: -g["opportunity"])[:limit]
 
 

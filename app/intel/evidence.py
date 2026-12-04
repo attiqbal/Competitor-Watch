@@ -100,8 +100,17 @@ def build(report: dict) -> Evidence:
 
     for g in (report.get("keyword_gaps") or [])[:10]:
         who = ", ".join(f"{x['domain']} #{x['rank']}" for x in g["competitors"][:3])
-        yours = f"you rank #{g['your_rank']}" if g.get("your_rank") else "you don't rank in the top 20"
+        yours = f"you rank #{g['your_rank']}" if g.get("your_rank") else "you don't rank"
         ev.add(f"\"{g['keyword']}\" ({g.get('volume', 0):,} searches/month): {who}; {yours}.", SEARCH, topic="gap", keyword=g["keyword"])
+
+    for o in (report.get("opportunities") or [])[:10]:
+        if o.get("your_rank"):
+            text = (f"{me} ranks #{o['your_rank']} for \"{o['keyword']}\" ({o.get('volume', 0):,} searches/month)"
+                    + (f" with {o['page']}" if o.get("page") else "") + ".")
+        else:
+            who = ", ".join(f"{x['domain']} #{x['rank']}" for x in (o.get("rivals") or [])[:3])
+            text = f"\"{o['keyword']}\" ({o.get('volume', 0):,} searches/month): {who}; {me} doesn't rank."
+        ev.add(text, SEARCH, topic="opportunity", keyword=o["keyword"])
 
     for m in (report.get("price_matches") or [])[:10]:
         cur = m.get("currency")
