@@ -221,10 +221,10 @@
       <div><h2>What to fix first</h2><p>Ordered by how much it should help and how quick it is. Tick them off as you go.{% if v.grounding and v.grounding.checked %} <span class="badge good">{{ icon("check", 12) }} Every point checked against your data</span>{% endif %}</p></div>
       <div class="right fix-progress"><div class="bar good"><i data-fix-bar style="width:0"></i></div><span data-fix-label>0 of {{ v.improvements|length }} done</span></div>
     </div>
-    <ol class="fix-list" data-fixes="{{ token }}">
+    <ol class="fix-list" data-fixes="{{ token }}"{% if fix_sync %} data-sync="/r/{{ token }}/fixes/"{% endif %}>
       {% for i in v.improvements %}
       <li>
-        <details class="fix" data-id="{{ loop.index0 }}" {% if loop.first %}open{% endif %}>
+        <details class="fix{% if applied and (loop.index0|string) in applied %} is-done{% endif %}" data-id="{{ loop.index0 }}"{% if applied and (loop.index0|string) in applied %} data-done="1"{% endif %} {% if loop.first %}open{% endif %}>
           <summary>
             <span class="n"></span>
             <span class="t"><b>{{ i.title }}{{ ev(i.evidence) }}</b>
@@ -245,6 +245,7 @@
       </li>
       {% endfor %}
     </ol>
+    {% if fix_sync %}<p class="muted small" style="margin:12px 0 0">{{ icon("trend", 14) }} Ticked fixes are saved with today's date. We re-check your site every week and show what changed since each fix on <a href="/dashboard#results">your dashboard</a> and in your email.</p>{% endif %}
   </section>
 
   {# ---------- win their customers ---------- #}

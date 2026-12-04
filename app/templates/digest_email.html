@@ -14,6 +14,17 @@
   </div>
   {% endif %}
 
+  {% if results %}
+  <div style="background:#ecfdf5;border-radius:8px;padding:14px 16px;margin:16px 0">
+    <h2 style="font-size:16px;margin:0 0 8px">Your results</h2>
+    {% if results.lines %}<ul style="margin:0 0 8px;padding-left:18px;line-height:1.5;font-size:14px">
+    {% for line in results.lines %}<li style="margin-bottom:6px">{{ line }}</li>{% endfor %}
+    </ul>{% endif %}
+    {% if results.since %}<p style="margin:0 0 8px;font-size:14px;line-height:1.5">{{ results.since }}</p>{% endif %}
+    <p style="margin:0;color:#6b7280;font-size:12px;line-height:1.4">{{ results.caveat }}</p>
+  </div>
+  {% endif %}
+
   {% if highlights %}
   <h2 style="font-size:16px;margin:18px 0 6px">Worth a look</h2>
   <ul style="margin:0;padding-left:18px;line-height:1.5;font-size:14px">
