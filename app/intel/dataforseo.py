@@ -247,7 +247,7 @@ def ranked_keywords(domain: str, limit: int = 200, max_rank: int = 30) -> dict[s
     return out
 
 
-def keyword_gap(competitor: str, you: str, limit: int = 50) -> list[dict]:
+def keyword_gap(competitor: str, you: str, limit: int = 100) -> list[dict]:
     """Searches where `competitor` ranks in the top 20 and `you` don't rank at all."""
     res = call(
         "dataforseo_labs/google/domain_intersection/live",
