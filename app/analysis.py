@@ -23,6 +23,11 @@ def run(token: str, url: str, manual_competitors: list[str] | None = None,
         report = intel_report.run(url, manual_competitors, progress=lambda msg: db.update_report(token, progress=msg),
                                   removed=removed, confirmed=confirmed)
         db.update_report(token, status="done", progress="Done", data=report)
+        owner = (db.get_report(token) or {}).get("user_id")
+        if owner:
+            from app import progress
+
+            progress.record_report(owner, token, report)
     except Exception as exc:  # noqa: BLE001
         log.exception("Analysis failed for %s", url)
         db.update_report(token, status="failed", error=str(exc))

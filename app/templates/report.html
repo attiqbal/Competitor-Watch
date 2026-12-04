@@ -59,7 +59,8 @@
 
 <nav class="report-tabs" aria-label="Report sections">
   <div class="wrap">
-    <a href="#compare" class="on">Scorecard</a>
+    {% if v.opps.list %}<a href="#opportunities" class="on">Best opportunities <span class="count">{{ v.opps.list|length }}</span></a>{% endif %}
+    <a href="#compare"{% if not v.opps.list %} class="on"{% endif %}>Scorecard</a>
     <a href="#fixes">What to fix <span class="count">{{ v.improvements|length }}</span></a>
     {% if v.win %}<a href="#rivals">Win their customers</a>{% endif %}
     {% if v.gaps %}<a href="#keywords">Missed searches <span class="count">{{ v.gaps|length }}</span></a>{% endif %}
@@ -108,6 +109,41 @@
       <div class="k-note">How often AI assistants recommend you</div></div>
     {% endif %}
   </div>
+
+  {# ---------- best opportunities (leads the report) ---------- #}
+  {% if v.opps.list %}
+  <section class="card report-section" id="opportunities">
+    <div class="card-head">
+      <div><h2>Your best opportunities</h2>
+        <p>The searches where a better page should bring the most visitors, easiest first.{% if v.opps.quick %} Start with the <b>{{ v.opps.quick }}</b> you're already close on.{% endif %}</p></div>
+      {% if v.opps.quick_gain %}<div class="right opp-total"><span class="k-val">+{{ compact(v.opps.quick_gain) }}</span><span class="muted small">visits/mo if the {{ v.opps.quick }} you're close on reach #3<span class="tip" tabindex="0" data-tip="Estimate: monthly searches x the usual share of clicks at that Google position, less what you get now. Close variants of a search aren't added twice. A rough size, not a promise.">?</span></span></div>{% endif %}
+    </div>
+    <ol class="opp-list">
+      {% for o in v.opps.list %}
+      <li class="opp-item kind-{{ o.kind }}">
+        <div class="opp-head">
+          <span class="badge {{ 'good' if o.kind == 'striking' else ('warn' if o.kind == 'weak_rivals' else '') }}">{{ o.label }}</span>
+          <b class="kwd">"{{ o.keyword }}"</b>
+          <span class="opp-nums">
+            <span><b>{{ compact(o.volume) }}</b> searches/mo</span>
+            <span>You: <b>{% if o.your_rank %}#{{ o.your_rank }}{% else %}not ranking{% endif %}</b></span>
+            {% if o.rivals %}<span>{% for r in o.rivals %}{{ r.domain }} <b>#{{ r.rank }}</b>{{ ", " if not loop.last }}{% endfor %}</span>{% endif %}
+            <span class="gain">+{{ compact(o.visits_gain) }} visits/mo at #{{ o.target_rank }}</span>
+          </span>
+        </div>
+        <p class="opp-action">{{ o.action }}</p>
+        {% if o.related %}<p class="muted small" style="margin:4px 0 0">Similar searches: {% for r in o.related[:5] %}"{{ r.keyword }}"{% if r.your_rank %} (#{{ r.your_rank }}){% endif %}{{ ", " if not loop.last }}{% endfor %}{% if o.related|length > 5 %} and {{ o.related|length - 5 }} more{% endif %}</p>{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    <p class="muted small" style="margin:12px 0 0">Search volumes and rankings are DataForSEO estimates for Google UK. "Rivals" means the competitors in this report whose rankings we checked.</p>
+  </section>
+  {% elif v.search and v.opps.checked %}
+  <section class="card report-section" id="opportunities">
+    <div class="card-head"><div><h2>Your best opportunities</h2>
+      <p>{% if not v.opps.ranks_for %}Google doesn't show {{ v.domain }} in its top 30 results for any search yet, and we found no on-topic searches your competitors win, so there are no quick wins to list. Start with <a href="#fixes">What to fix</a> so Google can read and rank your pages, then check back.{% else %}We didn't find searches you're close on or that your competitors win in your niche. Add competitors that sell what you sell to get a fuller list.{% endif %}</p></div></div>
+  </section>
+  {% endif %}
 
   {# ---------- comparison ---------- #}
   <section class="card report-section" id="compare">
@@ -227,10 +263,10 @@
       <div><h2>What to fix first</h2><p>Ordered by how much it should help and how quick it is. Tick them off as you go.{% if v.grounding and v.grounding.checked %} <span class="badge good">{{ icon("check", 12) }} Every point checked against your data</span>{% endif %}</p></div>
       <div class="right fix-progress"><div class="bar good"><i data-fix-bar style="width:0"></i></div><span data-fix-label>0 of {{ v.improvements|length }} done</span></div>
     </div>
-    <ol class="fix-list" data-fixes="{{ token }}">
+    <ol class="fix-list" data-fixes="{{ token }}"{% if fix_sync %} data-sync="/r/{{ token }}/fixes/"{% endif %}>
       {% for i in v.improvements %}
       <li>
-        <details class="fix" data-id="{{ loop.index0 }}" {% if loop.first %}open{% endif %}>
+        <details class="fix{% if applied and (loop.index0|string) in applied %} is-done{% endif %}" data-id="{{ loop.index0 }}"{% if applied and (loop.index0|string) in applied %} data-done="1"{% endif %} {% if loop.first %}open{% endif %}>
           <summary>
             <span class="n"></span>
             <span class="t"><b>{{ i.title }}{{ ev(i.evidence) }}</b>
@@ -251,6 +287,7 @@
       </li>
       {% endfor %}
     </ol>
+    {% if fix_sync %}<p class="muted small" style="margin:12px 0 0">{{ icon("trend", 14) }} Ticked fixes are saved with today's date. We re-check your site every week and show what changed since each fix on <a href="/dashboard#results">your dashboard</a> and in your email.</p>{% endif %}
   </section>
 
   {# ---------- win their customers ---------- #}
@@ -286,7 +323,7 @@
   {# ---------- keyword gaps ---------- #}
   {% if v.gaps %}
   <section class="card report-section" id="keywords">
-    <div class="card-head"><div><h2>Searches your competitors win and you don't</h2><p>Real Google searches with buyers behind them. Each one is a page you could create or improve.</p></div></div>
+    <div class="card-head"><div><h2>Searches your competitors win and you don't</h2><p>Google searches about what you sell where a competitor is in the top 20 and you don't rank. Each one is a page you could create or improve.{% set d = v.gaps_dropped %}{% if d.brand or d.off_topic %} We left out {% if d.brand %}{{ d.brand }} searches for brand names{% endif %}{% if d.brand and d.off_topic %} and {% endif %}{% if d.off_topic %}{{ d.off_topic }} that aren't about what you sell{% endif %}.{% endif %}</p></div></div>
     <div class="table-wrap">
       <table class="kw" data-sortable>
         <thead><tr>
@@ -294,7 +331,7 @@
           <th class="r" data-sort="num">Searches / mo</th>
           <th class="r" data-sort="num">You</th>
           <th data-sort="text">Who ranks</th>
-          {% if v.gaps|selectattr("opportunity")|list %}<th class="r" data-sort="num">Opportunity<span class="tip" tabindex="0" data-tip="0-100: high search volume, buyer intent and competitors you can realistically beat.">?</span></th>{% endif %}
+          {% if v.gaps|selectattr("opportunity")|list %}<th class="r" data-sort="num">Opportunity<span class="tip" tabindex="0" data-tip="0-100, against the best search here: search volume, buyer intent, how easy it is and how on-topic it is.">?</span></th>{% endif %}
         </tr></thead>
         <tbody>
         {% for g in v.gaps %}

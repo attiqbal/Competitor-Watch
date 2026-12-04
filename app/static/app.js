@@ -92,14 +92,20 @@
       if (bar) bar.style.width = (items.length ? (100 * n) / items.length : 0) + "%";
       if (label) label.textContent = n + " of " + items.length + " done";
     };
+    const sync = fixes.dataset.sync; // signed-in owner: ticks are saved on the server with the date
     items.forEach((f, i) => {
       const box = $("input[type=checkbox]", f); const id = f.dataset.id || i;
-      if (done[id]) { f.classList.add("is-done"); if (box) box.checked = true; }
+      if (sync ? f.dataset.done : done[id]) { f.classList.add("is-done"); if (box) box.checked = true; }
       if (box) box.addEventListener("change", () => {
         f.classList.toggle("is-done", box.checked);
         if (box.checked) done[id] = 1; else delete done[id];
         localStorage.setItem(key, JSON.stringify(done)); update();
-        if (box.checked) toast("Nice. One less thing to fix.");
+        if (sync) {
+          const body = new URLSearchParams({ done: box.checked ? "1" : "0" });
+          fetch(sync + id, { method: "POST", body, credentials: "same-origin" })
+            .then((r) => { if (!r.ok) throw r; if (box.checked) toast("Saved. We'll show what changed after this fix."); })
+            .catch(() => toast("Couldn't save that. Check your connection and try again."));
+        } else if (box.checked) toast("Nice. One less thing to fix.");
       });
     });
     update();
