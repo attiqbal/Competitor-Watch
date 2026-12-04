@@ -536,3 +536,18 @@ button.danger:not(.btn-link){background:var(--bad);color:#fff;border-color:trans
 .settings-grid .card{margin:0 0 18px}
 @media(max-width:600px){.kpi{padding:14px}.kpi .k-val{font-size:23px}.kpi .k-label svg{display:none}}
 .progress-list li.done .ico::before{content:"✓";font-size:12px;font-weight:800;line-height:1}
+
+/* Best opportunities (leads the report) */
+.opp-total{display:flex;flex-direction:column;align-items:flex-end;text-align:right}
+.opp-total .k-val{font-size:26px;font-weight:780;letter-spacing:-.03em;color:var(--good-ink)}
+.opp-list{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.opp-item{border:1px solid var(--line);border-left:4px solid var(--line-2);border-radius:12px;padding:14px 16px;background:#fff}
+.opp-item.kind-striking{border-left-color:var(--good)}
+.opp-item.kind-weak_rivals{border-left-color:var(--warn)}
+.opp-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.opp-head .kwd{font-size:16px}
+.opp-nums{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13.5px;color:var(--ink-3);margin-left:auto}
+.opp-nums b{color:var(--ink-2)}
+.opp-nums .gain{color:var(--good-ink);font-weight:650}
+.opp-action{margin:8px 0 0;color:var(--ink-2);font-size:15px}
+@media(max-width:600px){.opp-nums{margin-left:0}.opp-total{align-items:flex-start;text-align:left}}

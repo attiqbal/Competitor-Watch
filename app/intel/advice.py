@@ -204,12 +204,26 @@ def rule_based(report: dict, ev: Evidence) -> dict:
                         "Remove the 'noindex' robots meta tag (or X-Robots-Tag header) from your home page; your site builder or SEO plugin usually has a 'hide from search engines' setting."),
             "impact": "high", "effort": "quick", "evidence": first(domain=me, topic="noindex"),
         })
+    close = [o for o in report.get("opportunities") or [] if o.get("kind") == "striking"][:3]
+    if close:
+        imp.append({
+            "title": "Move up on the searches you're nearly winning",
+            "why": "You already rank for " + ", ".join(f'"{o["keyword"]}" (#{o["your_rank"]}, {o.get("volume", 0):,} searches/month)' for o in close)
+                   + ". Pages that are this close usually move up fastest.",
+            "how": "Improve the page that already ranks rather than making a new one: use the exact phrase in its title, main heading "
+                   "and first sentence, add more useful detail and a short FAQ, and link to it from your menu or home page. "
+                   "The opportunities list at the top of this report names each page.",
+            "impact": "high", "effort": "quick",
+            "evidence": [i for o in close for i in ev.find(topic="opportunity", keyword=o["keyword"])],
+        })
     gaps = report.get("keyword_gaps") or []
     if gaps:
         top = gaps[:3]
         imp.append({
             "title": "Win the searches your competitors win",
-            "why": "Competitors are in Google's top 10 for " + ", ".join(f'"{g["keyword"]}" ({g.get("volume", 0):,} searches/month)' for g in top) + ", and you aren't.",
+            "why": "Competitors rank for " + ", ".join(
+                f'"{g["keyword"]}" ({g.get("volume", 0):,} searches/month, {g["competitors"][0]["domain"]} #{g["competitors"][0]["rank"]})'
+                if g.get("competitors") else f'"{g["keyword"]}" ({g.get("volume", 0):,} searches/month)' for g in top) + ", and you don't.",
             "how": "For each search, make one page that answers it: a collection page for product searches, a guide for questions. "
                    "Use the phrase in the page title, the main heading and the first sentence, and link to it from your home page.",
             "impact": "high", "effort": "medium",
