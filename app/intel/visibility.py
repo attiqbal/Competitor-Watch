@@ -45,11 +45,16 @@ _NOT_BRANDS = {
 }
 
 
+def _key(name: str) -> str:
+    """Letters and digits only, & read as "and": 'Wick & Willow' and 'wickandwillow' compare equal."""
+    return re.sub(r"[^a-z0-9]", "", (name or "").lower().replace("&", "and"))
+
+
 def brand_name(domain: str, title: str | None = None) -> str:
     """The shop's name as people would write it: from the title when it matches the domain, else the domain."""
     stem = re.sub(r"[^a-z0-9]", "", domain.split(".")[0].lower())
     for part in re.split(r"\s[|–—:-]\s", title or ""):
-        joined = re.sub(r"[^a-z0-9]", "", part.lower())
+        joined = _key(part)
         if joined and len(joined) >= 3 and (joined == stem or joined in stem or stem in joined) and len(part) <= 40:
             return part.strip()
     return domain.split(".")[0]
@@ -111,7 +116,7 @@ def named_brands(text: str, references: list[dict] | None = None) -> list[str]:
             found.append(src)
     out, seen = [], set()
     for n in found:
-        key = re.sub(r"[^a-z0-9]", "", n.lower())
+        key = _key(n)
         if key and key not in seen:
             seen.add(key)
             out.append(n)
@@ -131,9 +136,8 @@ def _score(answer: dict, shops: list[dict]) -> dict:
         if _mentions(text, d, s.get("brand") or d):
             mentioned.append(d)
     other = sorted({r["domain"] for r in refs if not any(_matches(r["domain"], s["domain"]) for s in shops)})
-    shop_keys = {re.sub(r"[^a-z0-9]", "", (s.get("brand") or "").lower()) for s in shops} | {
-        re.sub(r"[^a-z0-9]", "", s["domain"].split(".")[0]) for s in shops}
-    brands = [b for b in named_brands(text, refs) if re.sub(r"[^a-z0-9]", "", b.lower()) not in shop_keys]
+    shop_keys = {_key(s.get("brand") or "") for s in shops} | {_key(s["domain"].split(".")[0]) for s in shops}
+    brands = [b for b in named_brands(text, refs) if _key(b) not in shop_keys]
     return {"mentioned": mentioned, "cited": cited, "cited_pages": pages, "other_cited": other[:12], "brands": brands,
             "excerpt": text[:700]}
 
@@ -240,7 +244,7 @@ def summarise(shops: list[dict], questions: list[str], results: list[dict], used
     for r in answers:
         sites.update(set(r.get("other_cited") or []))
         for b in r.get("brands") or []:
-            key = re.sub(r"[^a-z0-9]", "", b.lower())
+            key = _key(b)
             brands[key] += 1
             brand_label.setdefault(key, b)
     return {
