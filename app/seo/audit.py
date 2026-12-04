@@ -403,7 +403,7 @@ def pick_pages(site: Site, max_products: int = 1, max_collections: int = 1) -> l
     urls = site.sitemap
     products = [u for u in urls if "/products/" in urlparse(u).path][:max_products]
     collections = [u for u in urls if "/collections/" in urlparse(u).path and "/products/" not in u
-                   and not urlparse(u).path.rstrip("/").endswith("/all")][:max_collections]
+                   and not urlparse(u).path.rstrip("/").endswith(("/all", "/frontpage"))][:max_collections]  # Shopify defaults
     if not products:
         products = [u for u in urls if "/product/" in urlparse(u).path][:max_products]
     if not collections:
