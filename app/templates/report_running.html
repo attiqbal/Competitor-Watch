@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Analysing {{ report.url }} – {{ app_name }}{% endblock %}
+{% block head %}<noscript><meta http-equiv="refresh" content="4"></noscript>{% endblock %}
+{% block content %}
+<div class="wrap">
+  <section class="card progress-card" data-progress-url="/r/{{ token }}/status" aria-live="polite">
+    <div class="site">
+      <div class="avatar c0">{{ (domain or "?")[:1]|upper }}</div>
+      <div><div class="muted small">Analysing</div><b style="font-size:18px">{{ domain }}</b></div>
+    </div>
+    <h1 style="font-size:26px">Building your competitor report</h1>
+    <p class="muted" data-progress-msg>{{ report.progress or "Starting" }}…</p>
+    <div class="bar" style="margin-top:14px"><i style="width:{{ (100 * (step + 0.5) / steps|length)|round }}%"></i></div>
+    <ul class="progress-list">
+      {% for s in steps %}
+      <li class="{{ 'done' if loop.index0 < step else ('now' if loop.index0 == step) }}">
+        <span class="ico">{% if loop.index0 < step %}{{ icon("check", 13) }}{% endif %}</span>{{ s }}
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="progress-tip">{{ icon("info", 16) }} <b>Tip:</b> you can leave this page open or bookmark it. The report link works for anyone you share it with.</div>
+  </section>
+</div>
+{% endblock %}

@@ -1,11 +1,25 @@
 {% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Sign in – {{ app_name }}{% endblock %}
 {% block content %}
-<section class="card narrow">
-  <h1>Sign in</h1>
-  <p>We'll email you a link. No password needed.</p>
-  <form method="post" action="/login" class="stack">
-    <input type="email" name="email" placeholder="you@yourstore.co.uk" required>
-    <button type="submit">Email me a sign-in link</button>
-  </form>
-</section>
+<div class="wrap">
+  <section class="card auth-card">
+    <div class="icon">{{ icon("mail", 26) }}</div>
+    {% if plan %}
+      <h1 style="font-size:26px">Start your free {{ plan.name }} trial</h1>
+      <p class="muted">14 days free, then £{{ plan.monthly }}/month. Enter your email and we'll send a link to set up your account.</p>
+    {% else %}
+      <h1 style="font-size:26px">Sign in or create an account</h1>
+      <p class="muted">No password needed. We'll email you a link that signs you straight in.</p>
+    {% endif %}
+    <form method="post" action="/login" data-loading>
+      <label class="field">Email address
+        <input type="email" name="email" placeholder="you@yourstore.co.uk" autocomplete="email" required autofocus>
+      </label>
+      {% if plan %}<input type="hidden" name="plan" value="{{ plan.key }}">{% endif %}
+      <button class="btn btn-lg" type="submit">Email me a sign-in link</button>
+    </form>
+    <p class="muted small" style="margin:18px 0 0">New here? <a href="/#start">Run a free report first</a>, no account needed.</p>
+  </section>
+</div>
 {% endblock %}

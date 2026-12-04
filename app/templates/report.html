@@ -1,119 +1,378 @@
 {% extends "base.html" %}
-{% macro money(v, cur) -%}
-  {%- if v is none or v is undefined -%}–{%- else -%}{{ {"GBP": "£", "USD": "$", "EUR": "€"}.get(cur or "", "") }}{{ "{:,.2f}".format(v) if v != v|int else "{:,}".format(v|int) }}{%- endif -%}
+{% from "partials/icons.html" import icon %}
+{% set v = view %}
+{% set cur = v.you.currency %}
+{% macro ev(ids) -%}{% for e in ids or [] %}<a class="evidence-ref" href="#ev-{{ e }}" title="See the evidence">{{ e }}</a>{% endfor %}{%- endmacro %}
+{% macro cellval(r, m) -%}
+  {%- set val = r[m.key] -%}
+  {%- if m.key == "price_median" -%}{{ money(val, r.currency) }}
+  {%- elif m.pct -%}{{ "–" if val is none else (val|round|int ~ "%") }}
+  {%- else -%}{{ compact(val) }}{%- endif -%}
 {%- endmacro %}
-{% macro num(v) -%}{%- if v is none or v is undefined -%}–{%- else -%}{{ "{:,}".format(v) }}{%- endif -%}{%- endmacro %}
-{% block head %}{% if report.status == "running" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
-{% block title %}{{ report.url }} – {{ app_name }}{% endblock %}
+{% block title %}{{ v.domain }} vs competitors – {{ app_name }}{% endblock %}
+{% block description %}{{ v.headline }}{% endblock %}
 {% block content %}
-{% if report.status == "running" %}
-  <section class="card narrow center">
-    <div class="spinner"></div>
-    <h1>Analysing {{ report.url }}</h1>
-    <p class="muted">{{ report.progress }}… this page updates by itself.</p>
-  </section>
-{% elif report.status == "failed" %}
-  <section class="card narrow">
-    <h1>Sorry, that didn't work</h1>
-    <p>{{ report.error }}</p>
-    <p><a class="button" href="/">Try again</a></p>
-  </section>
-{% else %}
-  {% set adv = data.advice %}
-  {% set you = data.you %}
-  <section class="report-head">
-    <p class="muted">Report for <b>{{ data.domain }}</b></p>
-    <h1>{{ adv.headline }}</h1>
-    <p class="lead">{{ adv.site_summary }}</p>
-    {% for n in data.notes %}<p class="note">{{ n }}</p>{% endfor %}
-  </section>
 
-  <section class="card">
-    <h2>You vs your competitors</h2>
-    <div class="table-wrap">
-    <table class="compare">
-      <thead><tr>
-        <th>Store</th>
-        {% if data.search_data %}
-        <th title="Estimated monthly visits from Google (UK)">Google visits / month</th>
-        <th title="Number of Google searches the site appears for">Keywords</th>
-        <th title="Searches where the site is in the top 3">Top 3</th>
-        <th title="Searches where the site is on page one">Top 10</th>
-        <th title="Searches where both you and this site appear">Shared with you</th>
-        {% endif %}
-        <th>Products</th>
-        <th>Typical price</th>
-        <th>Price range</th>
-      </tr></thead>
-      <tbody>
-      {% for row in [you] + data.competitors %}
-        {% set s = row.site or {} %}
-        <tr class="{{ 'you' if loop.first }}">
-          <td><b>{{ row.domain }}</b>{% if loop.first %} <span class="tag">you</span>{% endif %}
-              {% if s.error %}<div class="muted small">Couldn't read site</div>{% endif %}</td>
-          {% if data.search_data %}
-          <td>{{ num(row.traffic) }}</td>
-          <td>{{ num(row.keywords) }}</td>
-          <td>{{ num(row.top3) }}</td>
-          <td>{{ num(row.top10) }}</td>
-          <td>{{ '–' if loop.first else num(row.shared_keywords) }}</td>
-          {% endif %}
-          <td>{{ num(s.product_count) if s.product_count else '–' }}</td>
-          <td>{{ money(s.price_median, s.currency) }}</td>
-          <td>{% if s.price_low is not none %}{{ money(s.price_low, s.currency) }}–{{ money(s.price_high, s.currency) }}{% else %}–{% endif %}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
+<section class="report-hero">
+  <div class="wrap">
+    <div class="crumbs">
+      <span>Competitor report</span><span>·</span><b style="color:var(--ink)">{{ v.domain }}</b>
+      {% if created %}<span>·</span><span>{{ created }}</span>{% endif %}
+      {% if v.sample %}<span class="badge warn">Sample report with made-up shops</span>{% endif %}
     </div>
-    <p class="muted small">Prices are from a sample of each store's products.</p>
-  </section>
+    {% for n in v.notes %}<div class="alert warn">{{ icon("info", 18) }}<div>{{ n }}</div></div>{% endfor %}
+    {% if v.data_mode == "off" and not v.sample %}<div class="alert info">{{ icon("info", 18) }}<div>Google search figures are switched off on this server, so this report compares sites, prices and SEO health only.</div></div>{% endif %}
+    <div class="report-hero-grid">
+      <div>
+        <h1>{{ v.headline or ("Here's how " ~ v.domain ~ " compares") }}</h1>
+        {% if v.summary %}<p class="summary">{{ v.summary }}</p>{% endif %}
+        {% if v.niche %}
+        <div class="niche-tags">
+          {% if v.niche.label %}<span class="badge brand">{{ icon("tag", 12) }} {{ v.niche.label }}</span>{% endif %}
+          {% if v.niche.price_band %}<span class="badge">{{ v.niche.price_band }}</span>{% endif %}
+          {% if v.niche.audience %}<span class="badge">{{ icon("users", 12) }} {{ v.niche.audience }}</span>{% endif %}
+        </div>
+        {% endif %}
+        <div class="actions">
+          <a class="btn" href="#watch">{{ icon("bell", 17) }} Watch these competitors</a>
+          <button class="btn btn-ghost" type="button" data-copy="{{ share_url }}">{{ icon("link", 16) }} Copy link</button>
+          <button class="btn btn-ghost" type="button" data-print>{{ icon("print", 16) }} Save as PDF</button>
+        </div>
+      </div>
+      <div class="hero-score">
+        {% if v.audit %}
+        <div class="ring {{ v.audit.tone }}" style="--v:{{ v.audit.score or 0 }}" role="img" aria-label="SEO health score {{ v.audit.score }} out of 100">
+          <div><b>{{ v.audit.score }}</b><span>SEO health</span></div>
+        </div>
+        {% endif %}
+        {% if v.overall %}
+        <div class="rank-box">
+          <div class="muted small" style="font-weight:600">Your position</div>
+          <div class="rank-big">{{ v.overall.rank }}{{ ordinal(v.overall.rank) }} <small>of {{ v.overall.of }}</small></div>
+          <div class="muted small">{% if v.overall.rank == 1 %}You lead your market{% else %}{{ v.overall.leader }} leads{% endif %}</div>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
 
-  <div class="grid2">
-    <section class="card">
-      <h2>What to improve</h2>
-      <ol class="advice">
-      {% for i in adv.improvements %}
-        <li><b>{{ i.title }}</b><p>{{ i.why }}</p><p class="how">How: {{ i.how }}</p></li>
-      {% endfor %}
-      </ol>
-    </section>
-    <section class="card">
-      <h2>How to win their customers</h2>
-      <ul class="advice">
-      {% for w in adv.win_their_customers %}
-        <li><b>{{ w.competitor }}</b><p>{{ w.tactic }}</p></li>
-      {% endfor %}
-      </ul>
-    </section>
+<nav class="report-tabs" aria-label="Report sections">
+  <div class="wrap">
+    <a href="#compare" class="on">Scorecard</a>
+    <a href="#fixes">What to fix <span class="count">{{ v.improvements|length }}</span></a>
+    {% if v.win %}<a href="#rivals">Win their customers</a>{% endif %}
+    {% if v.gaps %}<a href="#keywords">Missed searches <span class="count">{{ v.gaps|length }}</span></a>{% endif %}
+    {% if v.audit %}<a href="#seo">SEO health</a>{% endif %}
+    {% if v.ai %}<a href="#ai">AI answers</a>{% endif %}
+    {% if v.price_matches %}<a href="#prices">Price check</a>{% endif %}
+    <a href="#watch">Watch weekly</a>
+  </div>
+</nav>
+
+<div class="report-body">
+<div class="wrap">
+
+  {# ---------- headline numbers ---------- #}
+  <div class="kpis">
+    {% if v.overall %}
+    <div class="kpi"><div class="k-label">Overall rank {{ icon("trophy", 16) }}</div>
+      <div class="k-val">{{ v.overall.rank }}{{ ordinal(v.overall.rank) }} <small>of {{ v.overall.of }}</small></div>
+      <div class="k-note">You're top on <b>{{ v.wins }}</b> of {{ v.standings|length }} measures</div></div>
+    {% endif %}
+    {% if v.you.traffic is not none %}
+    {% set leader = v.rows|selectattr("traffic")|sort(attribute="traffic", reverse=True)|first %}
+    <div class="kpi"><div class="k-label">Google visits / month {{ icon("trend", 16) }}</div>
+      <div class="k-val">{{ compact(v.you.traffic) }}</div>
+      <div class="k-note">{% if leader and not leader.is_you %}<b>{{ leader.domain }}</b> gets {{ compact(leader.traffic) }}{% else %}The most in your group{% endif %}</div></div>
+    {% endif %}
+    {% if v.audit %}
+    <div class="kpi"><div class="k-label">SEO health {{ icon("shield", 16) }}</div>
+      <div class="k-val">{{ v.audit.score }} <small>/ 100</small></div>
+      <div class="k-note">{% if v.audit.counts.fail %}<b>{{ v.audit.counts.fail }}</b> serious issue{{ "s" if v.audit.counts.fail != 1 }} to fix{% else %}{{ v.audit.word }}{% endif %}</div></div>
+    {% endif %}
+    {% if v.price %}
+    <div class="kpi"><div class="k-label">Your prices {{ icon("tag", 16) }}</div>
+      <div class="k-val">{% if v.price.word == "about the same" %}Similar{% else %}{{ v.price.diff|abs }}% <small>{{ v.price.word }}</small>{% endif %}</div>
+      <div class="k-note">Typical item {{ money(v.price.you, cur) }} vs {{ money(v.price.avg, cur) }} average</div></div>
+    {% endif %}
+    {% if v.ai %}
+    <div class="kpi"><div class="k-label">AI answers {{ icon("bot", 16) }}</div>
+      <div class="k-val">{{ v.ai.you_share|round|int }}% <small>share</small></div>
+      <div class="k-note">How often AI assistants recommend you</div></div>
+    {% endif %}
   </div>
 
-  {% if data.keyword_gaps %}
-  <section class="card">
-    <h2>Searches your competitors win and you don't</h2>
-    <table>
-      <thead><tr><th>Search phrase</th><th>Searches / month</th><th>Your position</th><th>Who ranks</th></tr></thead>
-      <tbody>
-      {% for g in data.keyword_gaps %}
-        <tr><td>{{ g.keyword }}</td><td>{{ num(g.volume) }}</td><td>{{ g.your_rank or 'not in top 30' }}</td>
-            <td>{% for c in g.competitors %}{{ c.domain }} (#{{ c.rank }}){{ ", " if not loop.last }}{% endfor %}</td></tr>
+  {# ---------- comparison ---------- #}
+  <section class="card report-section" id="compare">
+    <div class="card-head">
+      <div><h2>You vs your competitors</h2><p>Best in each column is in green. Click a column to sort.</p></div>
+    </div>
+    <div class="table-wrap">
+      <table class="cmp" data-sortable>
+        <thead><tr>
+          <th data-sort="text">Store</th>
+          {% for m in v.metrics %}<th class="r" data-sort="num">{{ m.short }}<span class="tip" tabindex="0" data-tip="{{ m.help }}">?</span></th>{% endfor %}
+          {% if v.search %}<th class="r" data-sort="num">Shared<span class="tip" tabindex="0" data-tip="Searches where both you and this shop show up on Google.">?</span></th>{% endif %}
+        </tr></thead>
+        <tbody>
+        {% for r in v.rows %}
+          <tr class="{{ 'you' if r.is_you }}">
+            <td data-v="{{ r.domain }}">
+              <div class="store">
+                <div class="avatar c{{ loop.index0 % 7 }}">{{ r.initial }}</div>
+                <div>
+                  <a href="{{ r.url }}" target="_blank" rel="noopener nofollow">{{ r.domain }}</a> {% if r.is_you %}<span class="badge you">You</span>{% endif %}
+                  <div class="sub">{% if r.error %}Couldn't read this site{% elif r.price_low is not none %}{{ money(r.price_low, r.currency) }}–{{ money(r.price_high, r.currency) }}{% if r.relevance %} · {{ r.relevance|int }}% match{% endif %}{% elif r.relevance %}{{ r.relevance|int }}% match{% endif %}</div>
+                </div>
+              </div>
+            </td>
+            {% for m in v.metrics %}
+            {% set val = r[m.key] %}
+            <td class="r num" data-v="{{ val if val is not none else '' }}">
+              <div class="cell {{ 'best' if (m.higher and r.best[m.key]) }}">
+                <b>{% if m.higher and r.best[m.key] %}<span class="medal">1st</span>{% endif %}{{ cellval(r, m) }}</b>
+                {% if m.higher and val is not none %}<div class="bar"><i style="width:{{ r.bars[m.key] }}%"></i></div>{% endif %}
+              </div>
+            </td>
+            {% endfor %}
+            {% if v.search %}<td class="r num" data-v="{{ r.shared or '' }}">{{ "–" if r.is_you else compact(r.shared) }}</td>{% endif %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="table-legend">
+      <span><i style="background:var(--you)"></i> Your shop</span>
+      <span><i style="background:var(--good)"></i> Best in group</span>
+      <span>Search figures are monthly estimates. Prices are from a sample of products.</span>
+    </div>
+
+    {% if v.standings %}
+    <h3 style="margin:26px 0 12px">Where you rank</h3>
+    <div class="standings">
+      {% for s in v.standings %}
+      <div class="standing {{ s.tone }}">
+        <div class="pos">{{ s.rank }}<small>of {{ s.of }}</small></div>
+        <div><h4>{{ s.label }}</h4><p>{{ s.note }}</p></div>
+      </div>
       {% endfor %}
-      </tbody>
-    </table>
+    </div>
+    {% endif %}
+
+    {% set whys = v.competitors|selectattr("why_competitor")|list %}
+    {% if whys %}
+    <details style="margin-top:18px"><summary class="muted small" style="cursor:pointer;font-weight:600">Why we picked these competitors</summary>
+      <ul class="list-plain" style="margin-top:8px">{% for r in whys %}<li><b class="nowrap">{{ r.domain }}</b><span class="muted small">{{ r.why_competitor }}</span></li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+  </section>
+
+  {# ---------- fixes ---------- #}
+  <section class="card report-section" id="fixes">
+    <div class="card-head">
+      <div><h2>What to fix first</h2><p>Ordered by how much it should help and how quick it is. Tick them off as you go.</p></div>
+      <div class="right fix-progress"><div class="bar good"><i data-fix-bar style="width:0"></i></div><span data-fix-label>0 of {{ v.improvements|length }} done</span></div>
+    </div>
+    <ol class="fix-list" data-fixes="{{ token }}">
+      {% for i in v.improvements %}
+      <li>
+        <details class="fix" data-id="{{ loop.index0 }}" {% if loop.first %}open{% endif %}>
+          <summary>
+            <span class="n"></span>
+            <span class="t"><b>{{ i.title }}{{ ev(i.evidence) }}</b>
+              <span class="badges">
+                <span class="badge dot {{ 'bad' if i.impact == 'high' else ('warn' if i.impact == 'medium' else '') }}">{{ i.impact|capitalize }} impact</span>
+                <span class="badge">{{ icon("clock", 12) }} {{ {"quick": "Quick win", "medium": "An hour or two", "big": "Bigger project"}.get(i.effort, i.effort|capitalize) }}</span>
+                {% if i.area %}<span class="badge">{{ i.area }}</span>{% endif %}
+              </span>
+            </span>
+            <span class="chev">{{ icon("chevron-down", 18) }}</span>
+          </summary>
+          <div class="body">
+            <p style="margin:0">{{ i.why }}</p>
+            {% if i.how %}<div class="how"><b>How to do it</b>{{ i.how }}</div>{% endif %}
+            <label class="check done-toggle"><input type="checkbox"> I've done this</label>
+          </div>
+        </details>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+
+  {# ---------- win their customers ---------- #}
+  {% if v.win %}
+  <section class="report-section" id="rivals">
+    <div class="card-head" style="margin:8px 0 16px"><div><h2>How to win their customers</h2><p>What each competitor does well, where they're weak, and the moves that take their shoppers.</p></div></div>
+    <div class="grid-2">
+      {% for w in v.win %}
+      {% set r = w.row or {} %}
+      <article class="rival">
+        <div class="rival-head">
+          <div class="avatar c{{ loop.index % 7 }}">{{ (w.competitor or "?")[:1]|upper }}</div>
+          <div style="flex:1;min-width:0"><h3>{{ w.competitor }}</h3>
+            <div class="sub">{% if r.traffic is not none %}{{ compact(r.traffic) }} visits/mo · {% endif %}{% if r.score is not none %}SEO {{ r.score }} · {% endif %}{% if r.price_median is not none %}typical {{ money(r.price_median, r.currency) }}{% endif %}</div></div>
+          {% if r.price_position %}<span class="badge {{ {'cheaper':'bad','pricier':'good'}.get(r.price_position.label, '') }}">{{ r.price_position.label|capitalize }}{% if r.price_position.diff_pct %} {{ "%+d"|format(r.price_position.diff_pct) }}%{% endif %}</span>{% endif %}
+        </div>
+        <div class="rival-body">
+          {% if w.strengths or w.weaknesses %}
+          <div class="sw">
+            {% if w.strengths %}<div class="s"><h4>They're good at</h4><ul>{% for s in w.strengths %}<li>{{ s }}</li>{% endfor %}</ul></div>{% endif %}
+            {% if w.weaknesses %}<div class="w"><h4>Where they're weak</h4><ul>{% for s in w.weaknesses %}<li>{{ s }}</li>{% endfor %}</ul></div>{% endif %}
+          </div>
+          {% endif %}
+          <h4 class="tiny muted" style="text-transform:uppercase;letter-spacing:.06em;margin:0">Your moves</h4>
+          <ul class="plays">{% for t in w.tactics %}<li>{{ icon("target", 16) }}<span>{{ t.text }}{{ ev(t.evidence) }}</span></li>{% endfor %}</ul>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
   </section>
   {% endif %}
 
-  <section class="card cta">
-    <h2>Get told when they change something</h2>
-    <p>We'll check these competitors every day and email you a short summary each Monday: price changes, new products, page and Google ranking changes, in plain English.</p>
+  {# ---------- keyword gaps ---------- #}
+  {% if v.gaps %}
+  <section class="card report-section" id="keywords">
+    <div class="card-head"><div><h2>Searches your competitors win and you don't</h2><p>Real Google searches with buyers behind them. Each one is a page you could create or improve.</p></div></div>
+    <div class="table-wrap">
+      <table class="kw" data-sortable>
+        <thead><tr>
+          <th data-sort="text">Search phrase</th>
+          <th class="r" data-sort="num">Searches / mo</th>
+          <th class="r" data-sort="num">You</th>
+          <th data-sort="text">Who ranks</th>
+          {% if v.gaps|selectattr("opportunity")|list %}<th class="r" data-sort="num">Opportunity<span class="tip" tabindex="0" data-tip="0-100: high search volume, buyer intent and competitors you can realistically beat.">?</span></th>{% endif %}
+        </tr></thead>
+        <tbody>
+        {% for g in v.gaps %}
+          <tr>
+            <td><span class="kwd">{{ g.keyword }}</span>{% if g.intent %} <span class="badge {{ 'good' if g.intent in ('buy','transactional','commercial') }}">{{ {"buy":"Buyers","transactional":"Buyers","commercial":"Comparing","learn":"Researching","informational":"Researching"}.get(g.intent, g.intent) }}</span>{% endif %}</td>
+            <td class="r num" data-v="{{ g.volume or 0 }}"><div class="vol">{{ compact(g.volume) }}<div class="bar"><i style="width:{{ g.bar }}%"></i></div></div></td>
+            <td class="r num" data-v="{{ g.your_rank or 999 }}">{% if g.your_rank %}#{{ g.your_rank }}{% else %}<span class="muted">Not ranking</span>{% endif %}</td>
+            <td class="small">{% for c in g.competitors %}<span class="nowrap">{{ c.domain }} <b>#{{ c.rank }}</b></span>{{ ", " if not loop.last }}{% endfor %}</td>
+            {% if g.opportunity is not none %}<td class="r" data-v="{{ g.opportunity }}"><span class="opp {{ 'hi' if g.opportunity >= 70 else ('md' if g.opportunity >= 45 else 'lo') }}">{{ g.opportunity|int }}</span></td>{% endif %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+
+  {# ---------- SEO health ---------- #}
+  {% if v.audit %}
+  {% set a = v.audit %}
+  <section class="card report-section" id="seo">
+    <div class="card-head"><div><h2>Your SEO health</h2><p>How well Google (and AI assistants) can find, read and show your shop.{% if a.source == "basic" %} A quick check of your home page and a few products.{% endif %}</p></div></div>
+    <div class="audit-head">
+      <div class="ring {{ a.tone }}" style="--v:{{ a.score or 0 }}"><div><b>{{ a.score }}</b><span>{{ a.word }}</span></div></div>
+      {% if a.categories %}
+      <div class="cat-grid">
+        {% for c in a.categories %}
+        <div class="cat"><div class="cn">{{ c.name }} <b>{{ c.score|int if c.score is not none else "–" }}</b></div><div class="bar {{ c.tone }}"><i style="width:{{ c.score or 0 }}%"></i></div></div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    {% if a.vitals and a.vitals.lcp_ms %}
+    {% set vt = a.vitals %}
+    {% set tone = {"good":"good","needs-improvement":"warn","poor":"bad"} %}
+    <div class="vitals">
+      <div class="vital {{ tone.get(vt.lcp_rating, '') }}"><div class="vl">Main content loads</div><div class="vv">{{ "%.1f"|format(vt.lcp_ms / 1000) }}s</div><div class="tiny muted">Aim for under 2.5s</div></div>
+      <div class="vital {{ tone.get(vt.inp_rating, '') }}"><div class="vl">Reacts to taps</div><div class="vv">{{ vt.inp_ms|int if vt.inp_ms is not none else "–" }}ms</div><div class="tiny muted">Aim for under 200ms</div></div>
+      <div class="vital {{ tone.get(vt.cls_rating, '') }}"><div class="vl">Page jumps around</div><div class="vv">{{ vt.cls if vt.cls is not none else "–" }}</div><div class="tiny muted">Aim for under 0.1</div></div>
+    </div>
+    {% endif %}
+    {% if a.checks %}
+    <ul class="checks">
+      {% for c in a.checks[:12] %}
+      <li>
+        <span class="st {{ c.status }}">{{ {"fail":"!","warn":"!","pass":"✓"}[c.status] }}</span>
+        <div class="ct"><b>{{ c.title }}</b> {% if c.status != "pass" %}<span class="badge {{ 'bad' if c.status == 'fail' else 'warn' }}">{{ "Fix now" if c.status == "fail" else ("Worth fixing" if c.impact != "low" else "Tip") }}</span>{% endif %}
+          {% if c.why %}<p>{{ c.why }}</p>{% endif %}
+          {% if c.how and c.status != "pass" %}<p class="fixit"><b>Fix:</b> {{ c.how }}</p>{% endif %}</div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if a.checks|length > 12 %}<p class="muted small" style="margin:10px 0 0">+ {{ a.checks|length - 12 }} smaller items. Watch your competitors to see the full list in your dashboard.</p>{% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {# ---------- AI answers ---------- #}
+  {% if v.ai %}
+  <section class="card report-section" id="ai">
+    <div class="card-head"><div><h2>Do AI assistants recommend you?</h2><p>We asked {{ v.ai.engines|join(", ") if v.ai.engines else "AI assistants" }} the questions shoppers ask. This is how often each shop came up.</p></div></div>
+    {% for s in v.ai.share %}
+    <div class="share-row {{ 'you' if s.is_you }}"><span>{{ s.domain }}{% if s.is_you %} <span class="badge you">You</span>{% endif %}</span><div class="bar"><i style="width:{{ s.bar }}%"></i></div><span class="r num">{{ (s.share_pct or 0)|round|int }}%</span></div>
+    {% endfor %}
+    {% if v.ai.prompts %}
+    <h3 style="margin:22px 0 4px;font-size:15px">Example questions</h3>
+    {% for p in v.ai.prompts %}
+    <div class="prompt"><q>{{ p.prompt }}</q><br>
+      {% for e in p.engines %}<span class="engine {{ 'yes' if e.you }}"><i></i>{{ e.name }}: {{ "mentions you" if e.you else ("names " ~ (e.mentioned[:2]|join(", ")) if e.mentioned else "names nobody here") }}</span>{% endfor %}
+    </div>
+    {% endfor %}
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {# ---------- price matches ---------- #}
+  {% if v.price_matches %}
+  <section class="card report-section" id="prices">
+    <div class="card-head"><div><h2>Price check on matching products</h2><p>Similar products from you and your competitors, side by side.</p></div></div>
+    <div class="table-wrap">
+      <table data-sortable>
+        <thead><tr><th data-sort="text">Your product</th><th class="r" data-sort="num">You</th><th data-sort="text">Their product</th><th class="r" data-sort="num">Them</th><th class="r" data-sort="num">Difference</th></tr></thead>
+        <tbody>
+        {% for p in v.price_matches %}
+        <tr><td><b>{{ p.your_product }}</b></td><td class="r num" data-v="{{ p.your_price }}">{{ money(p.your_price, p.currency) }}</td>
+          <td>{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener nofollow">{{ p.their_product }}</a>{% else %}{{ p.their_product }}{% endif %}<div class="muted tiny">{{ p.competitor }}</div></td>
+          <td class="r num" data-v="{{ p.their_price }}">{{ money(p.their_price, p.currency) }}</td>
+          <td class="r" data-v="{{ p.diff_pct }}">{% if p.diff_pct is not none %}<span class="badge {{ 'good' if p.diff_pct < -2 else ('bad' if p.diff_pct > 2 else '') }}">{{ "You're " ~ (p.diff_pct|abs|int) ~ "% " ~ ("cheaper" if p.diff_pct < 0 else "dearer") if p.diff_pct|abs > 2 else "Same" }}</span>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+
+  {# ---------- watch CTA ---------- #}
+  <section class="watch-cta report-section" id="watch">
+    <div>
+      <h2>Know the moment they make a move</h2>
+      <p>We'll check {{ "these competitors" if v.competitors else "your competitors" }} every day and email you each Monday with what changed and what to do about it.</p>
+      <ul><li>Price drops and sales</li><li>New and removed products</li><li>Google ranking gains and losses</li><li>Your fixes, re-checked automatically</li></ul>
+    </div>
     {% if user %}
-      <form method="post" action="/r/{{ token }}/watch"><button>Watch these competitors</button></form>
+      <form method="post" action="/r/{{ token }}/watch" data-loading>
+        <p style="margin:0 0 6px;color:#fff;font-weight:600">Signed in as {{ user.email }}</p>
+        <button class="btn btn-lg" type="submit">{{ icon("bell", 18) }} Watch these competitors</button>
+        <p class="fine">Adds them to your dashboard. Change them any time.</p>
+      </form>
+    {% elif v.sample %}
+      <form action="/#start" method="get">
+        <p style="margin:0 0 6px;color:#fff;font-weight:600">This is a sample. Try it on your own site.</p>
+        <a class="btn btn-lg" href="/#start">Get my free report {{ icon("arrow-right", 18) }}</a>
+      </form>
     {% else %}
-      <form method="post" action="/r/{{ token }}/watch" class="inline">
-        <input type="email" name="email" placeholder="you@yourstore.co.uk" required>
-        <button>Send me the weekly digest</button>
+      <form method="post" action="/r/{{ token }}/watch" data-loading>
+        <label class="sr-only" for="watch-email">Your email</label>
+        <input id="watch-email" type="email" name="email" placeholder="you@yourstore.co.uk" autocomplete="email" required>
+        <button class="btn btn-lg" type="submit">Start watching free {{ icon("arrow-right", 18) }}</button>
+        <p class="fine">Free for 14 days. No card needed to start. One email a week, unsubscribe any time.</p>
       </form>
     {% endif %}
   </section>
-{% endif %}
+
+  {# ---------- evidence ---------- #}
+  {% if v.evidence %}
+  <section class="card report-section" id="evidence">
+    <div class="card-head"><div><h3>Where our advice comes from</h3><p>Every recommendation above is backed by something we found. The small numbers link here.</p></div></div>
+    <ul class="evidence-list">{% for e in v.evidence %}<li id="ev-{{ e.id }}"><span class="id">{{ e.id }}</span><span>{{ e.text }}{% if e.source %} <span class="muted small">· {{ e.source }}</span>{% endif %}</span></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+</div>
+</div>
 {% endblock %}

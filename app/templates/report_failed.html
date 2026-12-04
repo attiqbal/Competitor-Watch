@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% from "partials/url_form.html" import url_form %}
+{% block content %}
+<div class="narrow-wrap">
+  <section class="card auth-card" style="max-width:560px">
+    <div class="icon" style="background:var(--bad-soft);color:var(--bad)">{{ icon("alert", 26) }}</div>
+    <h1 style="font-size:26px">We couldn't finish that report</h1>
+    <p class="muted">{{ friendly_error }}</p>
+    <div style="margin-top:20px">{{ url_form(prefill=report.url, show_extra=True, compact=True) }}</div>
+  </section>
+</div>
+{% endblock %}

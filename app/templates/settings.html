@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Settings – {{ app_name }}{% endblock %}
+{% block content %}
+<div class="wrap page">
+  <div class="app-head"><div><h1>Settings</h1><p>{{ user.email }}</p></div></div>
+  <div class="settings-grid">
+    <nav class="settings-nav" aria-label="Settings sections">
+      <a href="#store" class="on">Your shop</a>
+      <a href="#emails">Emails</a>
+      <a href="#plan">Plan &amp; billing</a>
+      <a href="#account">Account</a>
+    </nav>
+    <div>
+      <form method="post" action="/settings" data-loading>
+        <section class="card" id="store">
+          <div class="card-head"><div><h2>Your shop</h2><p>The site we compare against your competitors.</p></div></div>
+          <label class="field">Website address
+            <span class="hint">Your shop's home page, for example yourstore.co.uk</span>
+            <input name="store_url" value="{{ (user.store_url or '')|replace('https://', '') }}" placeholder="yourstore.co.uk" inputmode="url">
+          </label>
+        </section>
+        <section class="card" id="emails">
+          <div class="card-head"><div><h2>Emails</h2><p>{% if email_on %}Sent to {{ user.email }}.{% else %}Email isn't set up on this server yet, so digests are saved in your dashboard.{% endif %}</p></div></div>
+          <div class="setting-row">
+            <div class="st"><b>Weekly competitor digest</b><span>Every Monday morning: what changed and what to do about it.</span></div>
+            <label class="switch"><input type="checkbox" name="digest_enabled" {% if user.digest_enabled %}checked{% endif %}><i></i><span class="sr-only">Weekly competitor digest</span></label>
+          </div>
+        </section>
+        <div class="row" style="margin-top:16px"><button class="btn" type="submit">Save changes</button></div>
+      </form>
+
+      <section class="card" id="plan" style="margin-top:18px">
+        <div class="card-head"><div><h2>Plan &amp; billing</h2><p>You're watching {{ competitors|length }} of {{ max_competitors }} competitors.</p></div></div>
+        <div class="setting-row">
+          <div class="st"><b>{{ (user.plan if user.plan is defined and user.plan else "Free")|capitalize }} plan</b><span>Upgrade for daily checks, keyword tracking and more competitors.</span></div>
+          <a class="btn btn-soft" href="/pricing">{{ icon("credit", 16) }} See plans</a>
+        </div>
+      </section>
+
+      <section class="card" id="account">
+        <div class="card-head"><div><h2>Account</h2></div></div>
+        <div class="setting-row">
+          <div class="st"><b>Sign out</b><span>Sign out on this device.</span></div>
+          <a class="btn btn-ghost" href="/logout">{{ icon("logout", 16) }} Sign out</a>
+        </div>
+        <div class="setting-row">
+          <div class="st"><b>Delete my account</b><span>Removes your account, competitors and reports. Email us and we'll do it within 48 hours.</span></div>
+          <a class="btn btn-danger" href="mailto:hello@example.com?subject=Delete%20my%20account">Request deletion</a>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}

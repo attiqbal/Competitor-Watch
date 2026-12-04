@@ -1,24 +1,148 @@
 {% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% from "partials/url_form.html" import url_form %}
 {% block content %}
-<section class="hero">
-  <h1>See how your store stacks up against your competitors</h1>
-  <p class="lead">Enter your website. We'll work out what you sell, find who you compete with on Google,
-     compare you side by side, and tell you what to improve and how to win their customers.</p>
-  <form method="post" action="/analyse" class="analyse">
-    <input name="url" placeholder="yourstore.co.uk" value="{{ prefill }}" required autofocus>
-    <button type="submit">Analyse my store</button>
-    <details {% if not search_data %}open{% endif %}>
-      <summary>Already know your competitors? (optional)</summary>
-      <textarea name="competitors" rows="3" placeholder="competitor-one.co.uk&#10;competitor-two.com"></textarea>
-      {% if not search_data %}<p class="muted">Automatic competitor finding is switched off on this server, so list a few here.</p>{% endif %}
-    </details>
-  </form>
-  <p class="muted">Free. No sign-up needed. Takes about a minute.</p>
+<section class="hero" id="start">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="eyebrow"><b>FREE</b> No sign-up. Results in about a minute.</span>
+      <h1>See exactly how you <em>stack up</em> against your competitors.</h1>
+      <p class="lead">Enter your website. We find the shops you really compete with on Google, compare you side by side, and tell you in plain English what to fix and how to win their customers.</p>
+      {{ url_form(prefill=prefill, search_data=search_data, error=error) }}
+      <div class="trust">
+        <span>{{ icon("check", 16) }} Works with Shopify, WooCommerce, Wix, Squarespace</span>
+        <span>{{ icon("check", 16) }} No jargon</span>
+        <span>{{ icon("check", 16) }} No card needed</span>
+      </div>
+    </div>
+    {% if preview %}
+    <div aria-hidden="true">
+      <div class="preview">
+        <div class="p-top"><div class="p-dots"><i></i><i></i><i></i></div><div class="p-url">{{ app_name|lower|replace(" ", "") }}.com/r/{{ preview.domain }}</div></div>
+        <div class="row" style="margin-bottom:10px;gap:14px">
+          <div class="ring sm {{ preview.audit.tone }}" style="--v:{{ preview.audit.score }}"><div><b>{{ preview.audit.score }}</b></div></div>
+          <div><div style="font-weight:700;font-size:15px">{{ preview.domain }}</div><div class="muted tiny">SEO health {{ preview.audit.label|lower }} · {{ preview.overall.rank }}{{ ordinal(preview.overall.rank) }} of {{ preview.overall.of }} in your market</div></div>
+        </div>
+        <table class="cmp">
+          <thead><tr><th>Store</th><th class="r">Visits</th><th class="r">Top 10</th><th class="r">SEO</th></tr></thead>
+          <tbody>
+          {% for r in preview.rows %}
+            <tr class="{{ 'you' if r.is_you }}"><td><b>{{ r.domain }}</b></td>
+              <td class="r num">{{ compact(r.traffic) }}</td><td class="r num">{{ compact(r.top10) }}</td><td class="r num">{{ r.score }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <div class="float a"><span class="badge good">{{ icon("trend", 13) }} +9,900/mo</span><span class="small"><b>Gift sets</b> opportunity</span></div>
+        <div class="float b"><div class="tiny muted" style="font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">Win their customers</div>Lead with free delivery over £40. Fernwick charges £4.95 below £60.</div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
 </section>
-<section class="steps">
-  <div><b>1. Your store</b><p>What you sell, your prices, how Google sees your home page.</p></div>
-  <div><b>2. Your competitors</b><p>The stores that rank for the same searches as you.</p></div>
-  <div><b>3. Side by side</b><p>Estimated Google traffic, keywords, rankings, prices.</p></div>
-  <div><b>4. What to do</b><p>Plain-English fixes and ways to win their customers. Then a weekly email when they change something.</p></div>
+
+<section class="section" id="how" style="padding-top:40px">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="kicker">How it works</div>
+      <h2>One address in. A plan you can act on out.</h2>
+      <p>Most SEO tools hand you 200 charts and leave you to work it out. We do the working out.</p>
+    </div>
+    <div class="steps">
+      <div class="step"><h3>We learn your business</h3><p>We read your site to understand what you sell, who you sell to and your price range. No forms to fill in.</p></div>
+      <div class="step"><h3>We find your real rivals</h3><p>Not just big brands: the shops that show up next to you on Google, sell similar things, and fight for the same customers.</p></div>
+      <div class="step"><h3>You get a clear plan</h3><p>A side-by-side scorecard, your rank on every measure, and a short list of fixes in order of what will help most.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="section" style="padding-top:0">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="kicker">What's in your report</div>
+      <h2>Everything you need to beat the shop next door</h2>
+    </div>
+    <div class="features">
+      <div class="feature">
+        <div class="ficon" style="background:linear-gradient(135deg,#3550ff,#7b5cff)">{{ icon("bar", 22) }}</div>
+        <h3>Side-by-side scorecard</h3>
+        <p>You and up to six competitors in one table, with your position on each measure.</p>
+        <ul><li>Estimated Google visits and keywords</li><li>Top-3 and page-one rankings</li><li>SEO health score, products and prices</li><li>How often AI assistants recommend each shop</li></ul>
+      </div>
+      <div class="feature">
+        <div class="ficon" style="background:linear-gradient(135deg,#0e9f6e,#34d399)">{{ icon("wrench", 22) }}</div>
+        <h3>Fixes, in order</h3>
+        <p>A to-do list ranked by impact and effort, with the exact clicks for your platform.</p>
+        <ul><li>"Online Store › Preferences › Homepage title" level detail</li><li>Tick fixes off as you go</li><li>Each fix shows the evidence behind it</li></ul>
+      </div>
+      <div class="feature">
+        <div class="ficon" style="background:linear-gradient(135deg,#f97316,#fb923c)">{{ icon("target", 22) }}</div>
+        <h3>Win their customers</h3>
+        <p>For each competitor: what they do well, where they're weak, and the moves that take their shoppers.</p>
+        <ul><li>Searches they win that you don't</li><li>Price gaps on matching products</li><li>Ready-to-use angles for ads and product pages</li></ul>
+      </div>
+      <div class="feature">
+        <div class="ficon" style="background:linear-gradient(135deg,#0d1526,#334155)">{{ icon("bell", 22) }}</div>
+        <h3>A weekly heads-up</h3>
+        <p>We keep an eye on your competitors and email you each Monday when something changes.</p>
+        <ul><li>Price drops, new products, sales</li><li>Ranking gains and losses</li><li>What it means and what to do, in two lines</li></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" style="padding-top:0">
+  <div class="narrow-wrap" style="max-width:900px">
+    <div class="section-head">
+      <div class="kicker">Why us</div>
+      <h2>Built for shop owners, not SEO agencies</h2>
+    </div>
+    <div class="compare-table table-wrap" style="margin:0;padding:0">
+      <table>
+        <thead><tr><th></th><th>Big SEO suites</th><th>{{ app_name }}</th></tr></thead>
+        <tbody>
+          <tr><td>Price</td><td>£100–£400 a month</td><td class="us">Free report, plans from £19</td></tr>
+          <tr><td>Finds your competitors for you</td><td>You type them in</td><td class="us">{{ icon("check", 16, "yes") }} Automatically</td></tr>
+          <tr><td>Tells you what to do</td><td>Charts to interpret</td><td class="us">{{ icon("check", 16, "yes") }} Plain-English to-do list</td></tr>
+          <tr><td>Watches competitor prices &amp; products</td><td><span class="no">Not included</span></td><td class="us">{{ icon("check", 16, "yes") }} Weekly email</td></tr>
+          <tr><td>AI assistant visibility</td><td>Extra add-on</td><td class="us">{{ icon("check", 16, "yes") }} Included</td></tr>
+          <tr><td>Time to first result</td><td>Hours of setup</td><td class="us">About a minute</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="extension" style="padding-top:0">
+  <div class="wrap">
+    <div class="card" style="display:grid;grid-template-columns:auto 1fr auto;gap:24px;align-items:center;padding:28px">
+      <div class="ficon" style="width:56px;height:56px;border-radius:16px;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center">{{ icon("puzzle", 28) }}</div>
+      <div><h3 style="margin-bottom:4px">Free Chrome extension</h3><p class="muted" style="margin:0">Check the SEO of any page in one click, including your competitors' product pages, and jump straight to a full comparison.</p></div>
+      <a class="btn btn-ghost" href="/extension">Get the extension</a>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="faq" style="padding-top:0">
+  <div class="wrap">
+    <div class="section-head"><div class="kicker">Questions</div><h2>Good to know</h2></div>
+    <div class="faq">
+      <details><summary>Is the report really free?</summary><p>Yes. Run a report for any site, no sign-up and no card. You only pay if you want us to keep watching your competitors and email you when they change something.</p></details>
+      <details><summary>How do you find my competitors?</summary><p>We look at which shops show up on Google for the same searches as you, then check their sites to make sure they sell similar things. You can add or remove competitors at any time.</p></details>
+      <details><summary>Where do the numbers come from?</summary><p>Search figures (visits, keywords, rankings) are estimates from a large search-data provider, the same kind of data the big SEO tools use. Products, prices and SEO checks come from reading each site's public pages. We always say which is which.</p></details>
+      <details><summary>Do my competitors know I'm looking?</summary><p>No. We read public pages like any visitor would, and we never contact them.</p></details>
+      <details><summary>I'm not technical. Will I understand it?</summary><p>That's the point. Every fix says why it matters and exactly where to click. If you can edit a product in your shop, you can do these.</p></details>
+      <details><summary>Can I cancel any time?</summary><p>Yes, from your settings page, in two clicks. No phone calls, no tricks.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="section" style="padding-top:0">
+  <div class="wrap">
+    <div class="final-cta">
+      <h2>Find out where you stand in the next minute</h2>
+      <p>Free report. No sign-up. Just your website address.</p>
+      {{ url_form(show_extra=False, compact=True) }}
+    </div>
+  </div>
 </section>
 {% endblock %}
