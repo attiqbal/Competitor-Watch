@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import urlparse
 
 _STOP = {"your", "page", "pages", "with", "that", "this", "have", "from", "they", "make", "sure", "home", "product", "products", "google", "show", "shows"}
 
@@ -344,6 +345,7 @@ def _improvements(advice: dict, audit: dict | None) -> list[dict]:
             "effort": (imp.get("effort") or ("quick" if i % 2 == 0 else "medium")).lower(),
             "area": imp.get("area") or imp.get("category"),
             "evidence": imp.get("evidence") or [],
+            "rule": None,
         })
     # Add serious SEO problems the advice didn't already cover (matched by shared words).
     def words(text: str) -> set[str]:
@@ -361,7 +363,7 @@ def _improvements(advice: dict, audit: dict | None) -> list[dict]:
         items.append({
             "title": c["title"], "why": c["why"], "how": c["how"],
             "impact": "high" if c["impact"] in ("high", "critical") else "medium",
-            "effort": "quick", "area": "SEO", "evidence": [],
+            "effort": "quick", "area": "SEO", "evidence": [], "rule": c["id"],
         })
     order = {"high": 0, "medium": 1, "low": 2}
     effort = {"quick": 0, "medium": 1, "big": 2}
@@ -450,6 +452,38 @@ def _gaps(gaps: list[dict]) -> list[dict]:
     return out
 
 
+KIND_LABEL = {
+    "striking": ("Nearly there", "You're already on Google for this. Improve the page that ranks."),
+    "weak_rivals": ("Rivals are weak", "None of your checked competitors is on Google's first page for it."),
+    "gap": ("Rivals win this", "A competitor is on page one and you don't rank."),
+}
+
+
+def _opportunities(data: dict) -> dict:
+    """The report's lead section: best search opportunities, easiest first, with a rough visit gain each."""
+    items = []
+    for o in data.get("opportunities") or []:
+        label, why = KIND_LABEL.get(o.get("kind"), (o.get("kind") or "", ""))
+        items.append({**o, "label": label, "why": why, "page_path": _path(o.get("page"))})
+    you = data.get("you") or {}
+    return {
+        "list": items,  # not "items": Jinja would find dict.items first
+        # Headline gain counts only the searches you're close on; rival searches are much less certain.
+        "quick_gain": sum(o.get("visits_gain") or 0 for o in items if o.get("kind") == "striking"),
+        "quick": sum(1 for o in items if o.get("kind") == "striking"),
+        # Why the list may be empty: the site ranks for nothing yet, or search data is off.
+        "ranks_for": len(you.get("ranks") or {}),
+        "checked": "opportunities" in data,
+    }
+
+
+def _path(url: str | None) -> str:
+    if not url:
+        return ""
+    p = urlparse(url)
+    return (p.path or "/") if p.netloc else url
+
+
 # ---------- entry point ----------
 
 def build(data: dict) -> dict:
@@ -494,6 +528,8 @@ def build(data: dict) -> dict:
         "improvements": _improvements(advice, audit),
         "win": _win(advice, rows),
         "gaps": _gaps(data.get("keyword_gaps") or []),
+        "gaps_dropped": data.get("keyword_gaps_dropped") or {},
+        "opps": _opportunities(data),
         "top_keywords": you_raw.get("top_keywords") or [],
         "sample": bool(data.get("sample")) or data.get("data_mode") == "demo",
         "data_mode": data.get("data_mode") or ("live" if search else "off"),
