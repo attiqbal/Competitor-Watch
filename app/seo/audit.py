@@ -31,9 +31,15 @@ SEVERITY_ORDER = {rules.CRITICAL: 0, rules.WARNING: 1, rules.TIP: 2, rules.INFO:
 SKIP_LINK_PARTS = ("/cart", "/account", "/search", "/checkout", "/password", "/policies/", "/apps/", "/cdn/")
 RETRY_STATUSES = (429, 503)
 SLOWDOWN_DELAY = 2.0     # seconds between requests once a site has asked us to slow down
-RETRY_LATER = 30.0       # wait before one last try at pages a site refused (Shopify's rate limit clears in well under a minute)
+RETRY_LATER = 30.0       # minimum wait before one last try at refused pages; a longer Retry-After (up to 90s) is honoured
+MAX_RETRY_LATER = 90.0
 LINK_BUDGET = 20         # most internal links checked per site audit (each is a request; shops rate-limit hard)
 MAX_RETRY_WAIT = 15.0
+try:
+    import h2  # noqa: F401  (httpx's optional HTTP/2 support)
+    _HTTP2 = True
+except ImportError:
+    _HTTP2 = False
 BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 
 
@@ -46,7 +52,7 @@ class Site:
         self.delay = config.CRAWL_DELAY_SECONDS if delay is None else delay
         self.client = client or httpx.Client(
             headers={"User-Agent": config.USER_AGENT, "Accept": BROWSER_ACCEPT, "Accept-Language": "en-GB,en;q=0.8"},
-            follow_redirects=True, timeout=20,
+            follow_redirects=True, timeout=20, http2=_HTTP2,
         )
         self._last = 0.0
         self._robots: RobotFileParser | None = None
@@ -56,6 +62,7 @@ class Site:
         self.robots_sitemaps: list[str] = []
         self.refused = 0          # requests refused even after retries (rate limit / bot protection)
         self.throttled = False    # the site has answered 429/503 at least once: skip optional requests
+        self.retry_after = 0.0    # longest Retry-After the site has sent
 
     def _wait(self):
         gap = self.delay - (time.monotonic() - self._last)
@@ -68,6 +75,7 @@ class Site:
             ra = float(r.headers.get("retry-after", ""))
         except ValueError:
             ra = 0.0
+        self.retry_after = max(self.retry_after, ra)
         return min(MAX_RETRY_WAIT, max(ra, 2.0 * (attempt + 1)))
 
     def get(self, url: str, retries: int = 2, **kw) -> httpx.Response:
@@ -451,7 +459,7 @@ ARTICLE_LIKE = re.compile(r"/(blog|news|guides?|articles?|posts?|insights|resour
 
 
 def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 1, max_collections: int = 1,
-               max_pages: int = 5, check_links: bool = True, with_vitals: bool = True, check_bots: bool = True,
+               max_pages: int = 5, check_links: bool = True, with_vitals: bool = True, check_bots: bool = False,
                delay: float | None = None, **context) -> dict:
     """Audit a site: home page, then either sample product and collection pages (shops) or the main pages
     (services, pricing, courses, about, contact and one article) for other businesses.
@@ -500,7 +508,7 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
         # One more try, after a pause, at pages the site refused with a rate limit.
         refused = [i for i, r in enumerate(results) if not r.get("checked") and r["status"] in RETRY_STATUSES]
         if refused:
-            time.sleep(RETRY_LATER)
+            time.sleep(min(MAX_RETRY_LATER, max(RETRY_LATER, site.retry_after)) if RETRY_LATER else 0)
             site.throttled = False
             for i in refused:
                 t = results[i]["requested_url"]

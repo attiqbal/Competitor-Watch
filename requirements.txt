@@ -1,7 +1,8 @@
 fastapi==0.165.1
 uvicorn[standard]==0.55.0
 jinja2==3.1.6
-httpx==0.29.0
+httpx[http2]==0.29.0  # HTTP/2 like browsers and curl; some Cloudflare sites refuse HTTP/1.1 clients
+h2==4.4.1
 beautifulsoup4==4.15.0
 apscheduler==3.11.3
 itsdangerous==2.2.0

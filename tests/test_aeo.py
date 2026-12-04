@@ -226,7 +226,7 @@ def test_non_shop_site_audits_main_pages(site, monkeypatch):
     monkeypatch.setattr(audit, "MAX_RETRY_WAIT", 0.01)
     monkeypatch.setattr(audit, "SLOWDOWN_DELAY", 0)
     monkeypatch.setattr(audit, "RETRY_LATER", 0)
-    out = audit.audit_site(site.url, with_vitals=False, delay=0)
+    out = audit.audit_site(site.url, with_vitals=False, delay=0, check_bots=True)
     urls = [p["url"].replace(site.url, "") for p in out["pages"]]
     assert out["site_kind"] == "site"
     assert urls[0] == "/" and {"/pricing", "/courses", "/about", "/contact", "/blog/first-post"} <= set(urls)

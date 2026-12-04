@@ -25,6 +25,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("sites", nargs="+")
     ap.add_argument("--out", default="out-check")
+    ap.add_argument("--check-bots", action="store_true", help="request the home page as AI search bots (only for sites you own)")
     ap.add_argument("--vitals", action="store_true", help="also call PageSpeed Insights (needs PAGESPEED_API_KEY)")
     args = ap.parse_args()
     out = Path(args.out)
@@ -33,7 +34,7 @@ def main() -> None:
         url = site if "://" in site else "https://" + site
         t = time.time()
         print(f"Auditing {site}...")
-        res = audit_site(url, with_vitals=args.vitals and bool(os.environ.get("PAGESPEED_API_KEY")))
+        res = audit_site(url, check_bots=args.check_bots, with_vitals=args.vitals and bool(os.environ.get("PAGESPEED_API_KEY")))
         secs = round(time.time() - t)
         (out / f"{site.replace('/', '_')}.json").write_text(json.dumps(res, indent=1, default=str))
         a = res["aeo"]

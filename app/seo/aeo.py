@@ -54,7 +54,8 @@ AI_TRAINING_CRAWLERS = {
     "Meta-ExternalAgent": "Meta AI training",
     "Bytespider": "ByteDance training",
 }
-# User agents for the firewall/CDN check (one request each, own site only).
+# User agents for the firewall/CDN check: one request each, and only on the site the user says is theirs
+# (audit_site(check_bots=True); the competitor report turns it on for "you" only, never for competitors).
 BOT_USER_AGENTS = {
     "OAI-SearchBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.3; +https://openai.com/searchbot",
     "PerplexityBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
