@@ -33,7 +33,8 @@ jobs:
         with:
           node-version: "22"
       - run: npm install --no-save playwright && npx playwright install --with-deps chromium
-      - run: node tests/extension/test_audit.js
+      - run: node tests/extension/test_engine.js
+      - run: node tests/extension/e2e.js
 
   docker:
     name: Docker image builds and starts

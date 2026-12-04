@@ -8,7 +8,8 @@ A simple tool for UK Shopify store owners:
    plus the Google searches your competitors win and you don't.
 3. **Watch them weekly.** Enter your email and we check those competitors every day, then email you each Monday
    with their price changes, new and removed products, page and SEO changes, and Google ranking moves, explained in plain English.
-4. **Free Chrome extension.** One-click SEO check of any page, with a link back to the app.
+4. **Free Chrome extension.** One-click SEO, product schema and AI-search audit of any page (the same 60+ rules as the web app),
+   plain-English fixes, and a side-by-side compare with any competitor page. Runs locally. See [extension/README.md](extension/README.md).
 
 ## How it's built (deliberately simple)
 
@@ -24,7 +25,7 @@ A simple tool for UK Shopify store owners:
 | Search data | [DataForSEO](https://dataforseo.com): finds competitors, traffic estimates, keyword rankings. Optional. |
 | AI | Claude writes the advice and the digest explanations. Optional: without a key it uses simple rules. |
 | Email | [Resend](https://resend.com). Optional: without a key, digests show in the dashboard. |
-| Extension | Plain JavaScript Chrome extension in `extension/`. Runs locally, sends nothing anywhere. |
+| Extension | Plain JavaScript Chrome extension (Manifest V3, no build step) in `extension/`. Runs locally, sends nothing anywhere. |
 
 Every outside service is optional, so the app runs on your laptop with no accounts at all.
 
@@ -46,7 +47,8 @@ See [SETUP.md](SETUP.md) for step-by-step instructions (about 20 minutes, ~£6/m
 
 ```sh
 . .venv/bin/activate && python -m pytest -q          # app tests (uses a fake local shop and fake Stripe)
-node tests/extension/test_audit.js                     # extension check (needs Playwright)
+node tests/extension/test_engine.js                    # extension engine (robots.txt, scoring, rule parity)
+node tests/extension/e2e.js                            # loads the extension in Chromium and audits test shops (needs Playwright)
 ```
 
 ## Code map
@@ -69,7 +71,7 @@ node tests/extension/test_audit.js                     # extension check (needs 
 - `app/web.py` – shared page helpers (templates, signed-in user)
 - `app/db.py` – the SQLite tables; `app/migrate.py` – numbered schema changes
 - `app/backup.py` – nightly database backup
-- `extension/` – the Chrome extension
+- `extension/` – the Chrome extension (see `extension/README.md`)
 
 ## Competitor intelligence (`app/intel/`)
 

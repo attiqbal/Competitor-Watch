@@ -125,10 +125,14 @@ logs for that id to see exactly what happened.
 
 ## Step 8: The Chrome extension
 
-1. Open `extension/config.js` and change `APP_URL` to your app's address.
-2. To try it: in Chrome go to `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder.
-3. To publish it: zip the `extension` folder and upload it in the
-   [Chrome Web Store developer dashboard](https://chrome.google.com/webstore/devconsole) (one-off $5 fee).
+1. To try it: in Chrome go to `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder.
+   (Links in it point at `http://localhost:8000` until you build the store version.)
+2. Build the store zip with your live address: `scripts/package_extension.sh https://your-app-address`.
+   This writes `dist/competitor-watch-extension-1.0.0.zip`.
+3. Publish it in the [Chrome Web Store developer dashboard](https://chrome.google.com/webstore/devconsole) (one-off $5 fee).
+   Everything you need to paste or upload is in `extension/store/`: `listing.md` (name, description, permission
+   justifications, data-use answers), the screenshots, promo tiles and `privacy-policy.html` (put it online and paste its address).
+   The extension only asks for "active tab", scripting and storage up front, plus access to a competitor's site when you compare, so review is usually quick.
 
 ## Going live checklist
 
@@ -178,7 +182,8 @@ All settings are environment variables; `.env.example` lists every one with a no
 . .venv/bin/activate
 ruff check app tests                       # lint
 python -m pytest -q                        # app tests (fake local shop, fake Stripe)
-node tests/extension/test_audit.js         # extension check (needs Playwright)
+node tests/extension/test_engine.js        # extension engine and rule parity
+node tests/extension/e2e.js                # extension in real Chromium (needs Playwright)
 ```
 
 GitHub runs all three, plus a Docker build, on every pull request (`.github/workflows/ci.yml`).
