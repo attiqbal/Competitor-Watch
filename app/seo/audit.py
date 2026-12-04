@@ -478,6 +478,14 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
     try:
         home_url = site.base + "/"
         home_facts = _fetch_facts(site, home_url, check_links=False, max_links=0)
+        home_source = None
+        if home_facts.status in RETRY_STATUSES and _fallback_on():
+            # The home page decides what kind of site this is and which pages to check: get it now.
+            got = _fallback(site, home_url)
+            if got:
+                home_facts = extract(home_url, home_url, got.get("status") or 200, got["html"], {})
+                _robots_facts(home_facts, site.robots)
+                home_source = got
         kind = context.pop("site_kind", None) or ("shop" if is_shop(site, home_facts) else "site")
         if pages:
             targets = pages
@@ -503,6 +511,8 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
                 _apply_context(f, context)
                 r = _result(f)
                 r["_facts"] = f
+                if home_source:
+                    r["source"], r["note"] = home_source.get("source"), home_source.get("label")
             else:
                 r = audit_page(t, check_links=False, site=site, key_page=t in key_pages, site_kind=kind, **context)
             if t in vit and r.get("checked"):

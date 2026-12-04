@@ -317,16 +317,16 @@ def polite_get(client: httpx.Client, url: str, *, retries: int = 2, use_cache: b
 
     Retries stop early once the host is cooling down. Raises httpx.HTTPError on network failure."""
     accept = client.headers.get("accept", "")
-    if cooling_down(url):
-        # The store keeps refusing us: don't send it another request until the pause is over.
-        left = int(host_state(url).cooldown_until - time.monotonic()) + 1
-        return httpx.Response(429, headers={"retry-after": str(left), "x-cw-not-sent": "cooling-down"},
-                              request=httpx.Request("GET", url), text="not sent: site is refusing our crawler")
     use_cache = use_cache and not kw and _cache_on()
     if use_cache:
         hit = _cache_get(url, accept)
         if hit is not None:
             return hit
+    if cooling_down(url):
+        # The store keeps refusing us: don't send it another request until the pause is over.
+        left = int(host_state(url).cooldown_until - time.monotonic()) + 1
+        return httpx.Response(429, headers={"retry-after": str(left), "x-cw-not-sent": "cooling-down"},
+                              request=httpx.Request("GET", url), text="not sent: site is refusing our crawler")
     resp = None
     for attempt in range(retries + 1):
         with slot(url, min_gap):

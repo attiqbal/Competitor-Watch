@@ -302,3 +302,45 @@ def test_seo_audit_uses_dataforseo_for_refused_product_pages(monkeypatch):
     from app import report_view
     v = report_view.build({"domain": "x", "you": {"domain": "x", "seo_audit": out}})
     assert v["audit"]["borrowed"] and not v["audit"]["partial"]
+
+
+def test_cached_pages_still_served_while_the_store_cools_down(monkeypatch):
+    monkeypatch.setattr(fetch, "COOLDOWN_SECONDS", 60.0)
+    status = {"code": 200}
+
+    def handler(request):
+        return httpx.Response(status["code"], text="<html>home</html>", headers={"content-type": "text/html"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with fetch.run_scope():
+        assert fetch.polite_get(client, "https://cool.example/").status_code == 200
+        status["code"] = 429
+        for _ in range(3):
+            fetch.polite_get(client, "https://cool.example/products/x", retries=0)
+        assert fetch.cooling_down("https://cool.example/")
+        # the home page the crawler already read is reused by the SEO audit instead of being lost
+        assert fetch.polite_get(client, "https://cool.example/").status_code == 200
+        assert fetch.polite_get(client, "https://cool.example/other").headers.get("x-cw-not-sent") == "cooling-down"
+
+
+def test_refused_home_page_is_read_via_dataforseo_before_choosing_pages(monkeypatch):
+    from tests.conftest import product_html
+    shop = FakeShop()
+    shop.set_product("a", "A", "10.00")
+    real = fetch.polite_get
+
+    def polite_get(client, url, **kw):
+        if url.rstrip("/") == shop.url or "/products/" in url:
+            return httpx.Response(429, request=httpx.Request("GET", url), text="local_rate_limited")
+        return real(client, url, **kw)
+    try:
+        monkeypatch.setattr(fetch, "polite_get", polite_get)
+        home_html = shop.render("/")[0].replace("</head>", '<script src="https://cdn.shopify.com/x.js"></script></head>')
+        _fake_dataforseo(monkeypatch, {shop.url + "/": home_html, shop.url + "/products/a": product_html("A", "10.00")})
+        out = audit.audit_site(shop.url, with_vitals=False, delay=0)
+    finally:
+        shop.close()
+    assert out["site_kind"] == "shop"
+    assert out["pages"][0]["checked"] and out["pages"][0]["source"] == onpage.SOURCE
+    assert any(p["type"] == "product" and p["checked"] for p in out["pages"])
+    assert not out["partial"]
