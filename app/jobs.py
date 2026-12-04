@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from app import analysis, backup, config, crawler, db, diff, emailer, plans, tasks
+from app import analysis, backup, config, crawler, db, diff, emailer, plans, progress, tasks
 from app.intel import dataforseo, digest as intel_digest, tracking
 
 log = logging.getLogger(__name__)
@@ -106,7 +106,13 @@ def build_digest(user) -> tuple[str, str, list[int]] | None:
         subject = f"{stats['important']} competitor move{'s' if stats['important'] != 1 else ''} worth a look this week"
     else:
         subject = f"{len(changes)} competitor change{'s' if len(changes) != 1 else ''} this week"
+    try:
+        results = progress.digest_section(user["id"])
+    except Exception:  # noqa: BLE001 - the digest must still go out
+        log.exception("Results section failed for user %s", user["id"])
+        results = None
     html = _templates.get_template("digest_email.html").render(
+        results=results,
         app_name=config.APP_NAME,
         app_url=config.APP_URL,
         labels=CATEGORY_LABELS,
@@ -142,6 +148,11 @@ def daily() -> None:
 def weekly_refresh() -> None:
     """The night before digests: check every competitor, with Google rankings."""
     log.info("Weekly refresh queued for %d competitors", check_all(with_keywords=True))
+    n = 0
+    for user in db.all_users():
+        if progress.recheck_due(user) and tasks.enqueue("site_recheck", {"user_id": user["id"]}, dedupe_key=f"recheck:{user['id']}"):
+            n += 1
+    log.info("Results re-check queued for %d sites", n)
 
 
 def weekly() -> None:
@@ -171,6 +182,21 @@ def _job_digest(payload: dict) -> None:
     user = db.get_user(int(payload["user_id"]))
     if user is not None:
         send_digest(user)
+
+
+@tasks.handler("site_recheck")
+def _job_site_recheck(payload: dict) -> None:
+    progress.recheck_site(int(payload["user_id"]))
+
+
+@tasks.handler("rank_check")
+def _job_rank_check(payload: dict) -> None:
+    progress.run_rank_check(int(payload["user_id"]))
+
+
+@tasks.handler("rank_collect")
+def _job_rank_collect(payload: dict) -> None:
+    progress.collect_ranks(int(payload["user_id"]))
 
 
 @tasks.handler("analysis")

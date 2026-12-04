@@ -344,6 +344,7 @@ def _improvements(advice: dict, audit: dict | None) -> list[dict]:
             "effort": (imp.get("effort") or ("quick" if i % 2 == 0 else "medium")).lower(),
             "area": imp.get("area") or imp.get("category"),
             "evidence": imp.get("evidence") or [],
+            "rule": None,
         })
     # Add serious SEO problems the advice didn't already cover (matched by shared words).
     def words(text: str) -> set[str]:
@@ -361,7 +362,7 @@ def _improvements(advice: dict, audit: dict | None) -> list[dict]:
         items.append({
             "title": c["title"], "why": c["why"], "how": c["how"],
             "impact": "high" if c["impact"] in ("high", "critical") else "medium",
-            "effort": "quick", "area": "SEO", "evidence": [],
+            "effort": "quick", "area": "SEO", "evidence": [], "rule": c["id"],
         })
     order = {"high": 0, "medium": 1, "low": 2}
     effort = {"quick": 0, "medium": 1, "big": 2}

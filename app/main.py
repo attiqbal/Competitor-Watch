@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import account, admin, billing, config, crawler, db, demo, emailer, jobs, observability, plans, report_view, security, seo, tasks
+from app import account, admin, billing, config, crawler, db, demo, emailer, jobs, observability, plans, progress, report_view, security, seo, tasks
 from app.seo import api as seo_api
 from app.web import current_user, flash, message, render, require_user, templates
 
@@ -155,8 +155,25 @@ def report(request: Request, token: str):
                       steps=[s for s, _ in REPORT_STEPS], step=_step_of(rep["progress"]))
     if rep["status"] == "failed":
         return render(request, "report_failed.html", report=rep, token=token, friendly_error=_friendly_error(rep["error"]))
+    user = current_user(request)
+    owns = bool(user and rep["user_id"] == user["id"])
     return render(request, "report.html", report=rep, data=rep["data"], view=report_view.build(rep["data"] or {}),
-                  token=token, share_url=f"{config.APP_URL}/r/{token}", created=(rep["created_at"] or "")[:10])
+                  token=token, share_url=f"{config.APP_URL}/r/{token}", created=(rep["created_at"] or "")[:10],
+                  fix_sync=owns, applied=progress.applied_keys(user["id"], token) if owns else set())
+
+
+@app.post("/r/{token}/fixes/{idx}")
+def mark_fix(request: Request, token: str, idx: int, done: str = Form("1")):
+    """'I've done this' on a report you own: saved with the date, so we can show what changed after it."""
+    user = current_user(request)
+    rep = db.get_report(token)
+    if user is None or rep is None or rep["user_id"] != user["id"] or rep["status"] != "done":
+        raise HTTPException(404)
+    fixes = report_view.build(rep["data"] or {})["improvements"]
+    if not 0 <= idx < len(fixes):
+        raise HTTPException(404)
+    progress.mark_fix(user["id"], token, str(idx), fixes[idx], done == "1")
+    return {"ok": True, "done": done == "1"}
 
 
 @app.get("/r/{token}/status")
@@ -217,6 +234,7 @@ def _adopt_report(user_id: int, token: str) -> None:
     data = rep["data"]
     site = (data.get("you") or {}).get("site") or {}
     db.update_store(user_id, data["url"], site.get("title") or data["domain"])
+    progress.record_report(user_id, token, data)
     existing = {crawler.domain_of(c["url"]) for c in db.list_competitors(user_id)}
     new_ids = []
     limit = plans.for_user(db.get_user(user_id)).competitors
@@ -338,7 +356,40 @@ def dashboard(request: Request):
         last_checked=max(checked) if checked else None,
         max_competitors=plans.for_user(user).competitors,
         email_on=bool(config.RESEND_API_KEY),
+        results=progress.summary(user["id"]),
+        rank_cap=plans.for_user(user).rank_keywords,
+        can_recheck=progress.can_recheck_now(user["id"]),
+        search_on=progress.dataforseo.enabled(),
     )
+
+
+@app.post("/results/keywords")
+def add_tracked_keyword(request: Request, keyword: str = Form("")):
+    user = require_user(request)
+    err = progress.add_keyword(user["id"], keyword)
+    flash(request, err or "Added. We'll check where you rank for it on the next re-check.")
+    return RedirectResponse("/dashboard#results", status_code=303)
+
+
+@app.post("/results/keywords/{kid}/delete")
+def remove_tracked_keyword(request: Request, kid: int):
+    user = require_user(request)
+    progress.remove_keyword(user["id"], kid)
+    flash(request, "Stopped tracking that search.")
+    return RedirectResponse("/dashboard#results", status_code=303)
+
+
+@app.post("/results/recheck")
+def recheck_ranks(request: Request):
+    """Check tracked searches on Google now (at most about once a day; each check costs a fraction of a penny)."""
+    user = require_user(request)
+    if not progress.can_recheck_now(user["id"]):
+        flash(request, "Rankings were checked in the last day. Google positions rarely change faster than that.")
+    elif progress.queue_rank_check(user["id"], priority=tasks.INTERACTIVE):
+        flash(request, "Checking your searches on Google. Results arrive in about 5 to 10 minutes.")
+    else:
+        flash(request, "Rank checks need search data switched on (a DataForSEO login).")
+    return RedirectResponse("/dashboard#results", status_code=303)
 
 
 @app.post("/competitors")

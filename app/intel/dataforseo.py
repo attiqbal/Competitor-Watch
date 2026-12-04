@@ -406,3 +406,88 @@ def _dedupe(refs: list[dict]) -> list[dict]:
 
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+# ---------- rank tracking (standard queue: post now, collect a few minutes later) ----------
+# Labs rankings (ranked_keywords) are refreshed by DataForSEO only every few weeks, so they can't show
+# whether a fix moved anything. Tracked keywords are checked on Google itself through the SERP API's
+# standard queue: $0.0006 per 10 results (depth 30 = 3 pages = $0.0018 a keyword), results in ~5 minutes.
+# https://dataforseo.com/apis/serp-api/serp-api-pricing , https://dataforseo.com/help-center/serp-api-cost-explained
+
+SERP_PAGE_PRICE = 0.0006
+RANK_DEPTH = int(config.env("RANK_DEPTH", "30"))
+_NOT_READY = {40601, 40602}  # "Task Handed", "Task In Queue"
+
+
+def rank_check_cost(n_keywords: int, depth: int = RANK_DEPTH) -> float:
+    return round(n_keywords * SERP_PAGE_PRICE * -(-depth // 10), 6)
+
+
+def find_rank(items: list[dict], domain: str) -> tuple[int | None, str | None]:
+    """Your best organic position in a list of Google results. Matches on the result's own URL (the
+    `domain` field can be wrong on some SERP features), and counts subdomains such as shop.example.com."""
+    domain = clean_domain(domain)
+    for it in sorted((i for i in items if i.get("type") == "organic"), key=lambda i: i.get("rank_group") or 999):
+        d = clean_domain(it.get("url")) or clean_domain(it.get("domain"))
+        if d and (d == domain or d.endswith("." + domain)):
+            return it.get("rank_group"), it.get("url")
+    return None, None
+
+
+def post_rank_checks(keywords: list[str], depth: int = RANK_DEPTH) -> list[dict]:
+    """Queue Google checks for these keywords. Returns [{keyword, task_id}] and, in demo mode, the
+    finished `items` straight away. Raises BudgetExceeded if today's budget can't cover them."""
+    m = mode()
+    if m == "off":
+        raise DataForSEOError("Search data is off (no DataForSEO login).")
+    keywords = [k for k in dict.fromkeys(k.strip() for k in keywords) if k]
+    if not keywords:
+        return []
+    if m == "demo":
+        out = []
+        for kw in keywords:
+            body = _fixture("serp/google/organic/live/advanced", {"keyword": kw})
+            res = (body["tasks"][0].get("result") or [{}])[0]
+            out.append({"keyword": kw, "task_id": f"demo-{slug(kw)}", "items": res.get("items") or []})
+        return out
+    if m == "live" and store.spend_since(24) + rank_check_cost(len(keywords), depth) > daily_budget():
+        raise BudgetExceeded("Today's search-data budget can't cover these rank checks; try again tomorrow.")
+    base = "https://sandbox.dataforseo.com/v3" if m == "sandbox" else "https://api.dataforseo.com/v3"
+    out: list[dict] = []
+    for i in range(0, len(keywords), 100):  # up to 100 tasks per request
+        batch = keywords[i:i + 100]
+        payload = [{"keyword": kw, **location(), "device": "desktop", "depth": depth, "tag": kw[:250]} for kw in batch]
+        resp = httpx.post(f"{base}/serp/google/organic/task_post", json=payload,
+                          auth=(config.DATAFORSEO_LOGIN, config.DATAFORSEO_PASSWORD), timeout=60)
+        resp.raise_for_status()
+        body = resp.json()
+        for t in body.get("tasks") or []:
+            if m == "live":
+                store.record_usage("dataforseo", "serp/google/organic/task_post", t.get("cost") or 0)
+            kw = (t.get("data") or {}).get("tag") or (t.get("data") or {}).get("keyword")
+            if t.get("status_code") == 20100 and t.get("id") and kw:  # 20100 = "Task Created"
+                out.append({"keyword": kw, "task_id": t["id"]})
+            else:
+                log.info("Rank check not queued for %r: %s", kw, t.get("status_message"))
+    return out
+
+
+def get_rank_check(task_id: str) -> list[dict] | None:
+    """The Google results for a queued check, or None while it is still waiting. Collecting is free."""
+    m = mode()
+    if m in ("off", "demo"):
+        return None
+    base = "https://sandbox.dataforseo.com/v3" if m == "sandbox" else "https://api.dataforseo.com/v3"
+    resp = httpx.get(f"{base}/serp/google/organic/task_get/advanced/{task_id}",
+                     auth=(config.DATAFORSEO_LOGIN, config.DATAFORSEO_PASSWORD), timeout=60)
+    if resp.status_code == 404:
+        return None
+    resp.raise_for_status()
+    t = (resp.json().get("tasks") or [{}])[0]
+    if t.get("status_code") in _NOT_READY:
+        return None
+    if t.get("status_code") == 40102:  # no results for this search
+        return []
+    if t.get("status_code") != 20000:
+        raise DataForSEOError(f"DataForSEO: {t.get('status_message')} ({t.get('status_code')})")
+    return ((t.get("result") or [{}])[0] or {}).get("items") or []
