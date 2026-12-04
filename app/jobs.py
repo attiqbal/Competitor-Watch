@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import logging
-from collections import defaultdict
 from datetime import datetime, timezone
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from app import ai, analysis, backup, config, crawler, db, diff, emailer, plans, seo, tasks
+from app import analysis, backup, config, crawler, db, diff, emailer, plans, tasks
+from app.intel import dataforseo, digest as intel_digest, tracking
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +23,7 @@ CATEGORY_LABELS = {
     "page": "Page changes",
     "seo": "SEO changes",
     "keywords": "Google ranking changes",
+    "promotion": "Sales and offers",
 }
 
 
@@ -42,11 +43,15 @@ def check_competitor(competitor_id: int, with_keywords: bool = False) -> int:
         return 0
 
     changes = diff.compare(old_pages, new_pages, first_run=not old_pages)
+    if old_pages:
+        changes += tracking.extra_changes(old_pages, new_pages)
+    tracking.record_prices(competitor_id, new_pages)
 
-    if with_keywords and seo.enabled():
+    if with_keywords and dataforseo.enabled():
         try:
-            new_kw = seo.ranked_keywords(crawler.domain_of(comp["url"]), limit=plan.keyword_tracking)
-            changes += seo.keyword_changes(db.latest_keywords(competitor_id), new_kw)
+            new_kw = dataforseo.ranked_keywords(crawler.domain_of(comp["url"]), limit=plan.keyword_tracking)
+            yours = intel_digest.your_context(comp["user_id"])["ranks"]
+            changes += tracking.keyword_changes(db.latest_keywords(competitor_id), new_kw, yours)
             db.save_keywords(competitor_id, new_kw)
         except Exception as exc:  # noqa: BLE001
             log.info("Keyword check failed for %s: %s", comp["url"], exc)
@@ -93,28 +98,20 @@ def build_digest(user) -> tuple[str, str, list[int]] | None:
     if not competitors:
         return None
     changes = db.pending_changes(user["id"])
-    by_comp: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
-    plain: dict[str, list[str]] = defaultdict(list)
-    for ch in changes:
-        by_comp[ch["competitor_name"]][ch["category"]].append(ch)
-        plain[ch["competitor_name"]].append(ch["summary"])
-    ai_text = ai.explain_changes(user["store_name"], dict(plain))
-    notes = {c["name"]: c for c in ai_text.get("competitors", [])}
-    quiet = [c["name"] for c in competitors if c["name"] not in by_comp]
-    subject = (
-        f"{len(changes)} competitor change{'s' if len(changes) != 1 else ''} this week"
-        if changes
-        else "Quiet week: no competitor changes"
-    )
+    content = intel_digest.build(user, competitors, changes)
+    stats = content["stats"]
+    if not changes:
+        subject = "Quiet week: no competitor changes"
+    elif stats["important"]:
+        subject = f"{stats['important']} competitor move{'s' if stats['important'] != 1 else ''} worth a look this week"
+    else:
+        subject = f"{len(changes)} competitor change{'s' if len(changes) != 1 else ''} this week"
     html = _templates.get_template("digest_email.html").render(
         app_name=config.APP_NAME,
         app_url=config.APP_URL,
-        intro=ai_text.get("intro", ""),
-        by_comp={k: dict(v) for k, v in by_comp.items()},
-        notes=notes,
-        quiet=quiet,
         labels=CATEGORY_LABELS,
         date=datetime.now(timezone.utc).strftime("%-d %B %Y"),
+        **content,
     )
     return subject, html, [ch["id"] for ch in changes]
 

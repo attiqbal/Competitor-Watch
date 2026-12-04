@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app import backup, db, plans, tasks
+from app.intel import store as intel_store
 from app.web import render, require_admin
 
 router = APIRouter()
@@ -35,6 +36,7 @@ def admin_page(request: Request, jobs: str = ""):
         users=users, totals=totals, by_plan=by_plan, mrr=mrr,
         job_stats=tasks.stats(), jobs=tasks.recent(100, status=jobs or None), job_filter=jobs,
         backups=backup.latest(),
+        spend=intel_store.spend_by_path(30),
     )
 
 

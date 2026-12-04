@@ -1,0 +1,70 @@
+{
+ "version": "0.1.20261120",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0.51 sec.",
+ "cost": 0.0027,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "12040000-0000-0000-0000-000000000001",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0.45 sec.",
+   "cost": 0.0027,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "ai_optimization",
+    "gemini",
+    "llm_responses",
+    "live"
+   ],
+   "data": {},
+   "result": [
+    {
+     "model_name": "gemini-2.5-flash",
+     "input_tokens": 1800,
+     "output_tokens": 320,
+     "reasoning_tokens": 0,
+     "web_search": true,
+     "money_spent": 0.0021,
+     "datetime": "2026-12-04 09:00:00 +00:00",
+     "items": [
+      {
+       "type": "message",
+       "sections": [
+        {
+         "type": "text",
+         "text": "Good places to buy include Wick & Willow, Ember & Oak and Which?'s round-up of the best candles.",
+         "annotations": [
+          {
+           "title": "wickandwillow.example",
+           "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AbF9sample1",
+           "direct_url": "https://wickandwillow.example/",
+           "start_index": 0,
+           "end_index": 60,
+           "text": "…"
+          },
+          {
+           "title": "which.co.uk",
+           "url": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AbF9sample2",
+           "direct_url": "https://www.which.co.uk/reviews/candles",
+           "start_index": 61,
+           "end_index": 98,
+           "text": "…"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "fan_out_queries": [
+      "{{keyword}}"
+     ]
+    }
+   ]
+  }
+ ]
+}

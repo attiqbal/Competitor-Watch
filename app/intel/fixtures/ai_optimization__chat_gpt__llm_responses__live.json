@@ -1,0 +1,76 @@
+{
+ "version": "0.1.20261120",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0.51 sec.",
+ "cost": 0.0027,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "12040000-0000-0000-0000-000000000001",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0.45 sec.",
+   "cost": 0.0027,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "ai_optimization",
+    "chat_gpt",
+    "llm_responses",
+    "live"
+   ],
+   "data": {},
+   "result": [
+    {
+     "model_name": "gpt-4.1-mini-2025-04-14",
+     "input_tokens": 1800,
+     "output_tokens": 320,
+     "reasoning_tokens": 0,
+     "web_search": true,
+     "money_spent": 0.0021,
+     "datetime": "2026-12-04 09:00:00 +00:00",
+     "items": [
+      {
+       "type": "message",
+       "sections": [
+        {
+         "type": "text",
+         "text": "Here are some well-reviewed UK options:\n\n1. **Wick & Willow** – hand-poured soy candles with long burn times.\n2. **The Glow House** – affordable soy wax candles and melts.\n3. Independent makers on marketplaces.\n\nLook for 100% soy wax and cotton or wooden wicks.",
+         "annotations": [
+          {
+           "title": "Hand-poured soy candles",
+           "url": "https://wickandwillow.example/collections/soy-candles",
+           "start_index": 40,
+           "end_index": 120,
+           "text": "([wickandwillow.example](https://wickandwillow.example/))"
+          },
+          {
+           "title": "Best soy candles in the UK",
+           "url": "https://thecandlereview.example/best-soy-candles-uk",
+           "start_index": 121,
+           "end_index": 200,
+           "text": "([thecandlereview.example](https://thecandlereview.example/))"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "fan_out_queries": [
+      "{{keyword}}"
+     ],
+     "search_results": [
+      {
+       "title": "Best soy candles in the UK",
+       "url": "https://thecandlereview.example/best-soy-candles-uk",
+       "date": null,
+       "snippet": "…"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

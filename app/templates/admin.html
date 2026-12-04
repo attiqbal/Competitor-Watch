@@ -38,6 +38,16 @@
 </section>
 
 <section class="card">
+  <h2>DataForSEO spend, last 30 days</h2>
+  {% if spend %}
+  <table><thead><tr><th>Endpoint</th><th>Calls</th><th>Cost</th></tr></thead><tbody>
+  {% for r in spend %}<tr><td>{{ r.provider }} {{ r.path }}</td><td>{{ r.calls }}</td><td>${{ '%.2f'|format(r.cost or 0) }}</td></tr>{% endfor %}
+  <tr><th>Total</th><td></td><th>${{ '%.2f'|format(spend|sum(attribute='cost') or 0) }}</th></tr>
+  </tbody></table>
+  {% else %}<p class="muted">No paid API calls yet.</p>{% endif %}
+</section>
+
+<section class="card">
   <h2>Backups</h2>
   <form method="post" action="/admin/backup"><button class="secondary">Back up now</button></form>
   <ul>{% for b in backups %}<li>{{ b.name }} ({{ b.size_kb }} KB)</li>{% else %}<li>No backups yet. One is made every night.</li>{% endfor %}</ul>

@@ -51,6 +51,8 @@ services:
         sync: false
       - key: DATAFORSEO_PASSWORD
         sync: false
+      - key: DATAFORSEO_DAILY_BUDGET_USD
+        value: "5"             # API calls stop for the day at this spend
       # --- error monitoring (optional) ---
       - key: SENTRY_DSN
         sync: false

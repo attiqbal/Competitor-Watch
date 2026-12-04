@@ -85,16 +85,16 @@ def enabled() -> bool:
     return bool(config.ANTHROPIC_API_KEY)
 
 
-def _ask(prompt: str, schema: dict) -> dict:
+def _ask(prompt: str, schema: dict, system: str = SYSTEM, effort: str = "low") -> dict:
     import anthropic  # imported here so the app starts even if the package is missing
 
     client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
     response = client.beta.messages.create(
         model=config.AI_MODEL,
         max_tokens=16000,
-        system=SYSTEM,
+        system=system,
         messages=[{"role": "user", "content": prompt}],
-        output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
+        output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
     )

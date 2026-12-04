@@ -1,0 +1,408 @@
+"""DataForSEO v3 client: rankings, competitors, keyword gaps, traffic, backlinks, AI-search answers.
+
+Modes (DATAFORSEO_MODE):
+- live     real API (default when DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD are set)
+- sandbox  DataForSEO's free sandbox: dummy numbers, real response shape (needs the same login)
+- demo     recorded responses from app/intel/fixtures/, no account needed. Clearly marked as sample data.
+- off      no search data (default without a login)
+
+Every response is cached in SQLite (Labs data for 7 days, live SERP and AI answers for 1 day), every
+paid call is logged with its cost, and calls stop once DATAFORSEO_DAILY_BUDGET_USD is spent.
+Docs: https://docs.dataforseo.com/v3/
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+import time
+from datetime import timedelta
+from pathlib import Path
+from urllib.parse import urlparse
+
+import httpx
+
+from app import config
+from app.intel import store
+
+log = logging.getLogger(__name__)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+LABS_TTL = timedelta(days=7)
+LIVE_TTL = timedelta(days=1)
+
+
+class BudgetExceeded(RuntimeError):
+    pass
+
+
+class DataForSEOError(RuntimeError):
+    pass
+
+
+def mode() -> str:
+    m = config.env("DATAFORSEO_MODE").lower()
+    if m in {"live", "sandbox", "demo", "off"}:
+        if m in {"live", "sandbox"} and not (config.DATAFORSEO_LOGIN and config.DATAFORSEO_PASSWORD):
+            return "off"
+        return m
+    if config.DATAFORSEO_LOGIN and config.DATAFORSEO_PASSWORD:
+        return "sandbox" if config.env("DATAFORSEO_SANDBOX") == "1" else "live"
+    return "off"
+
+
+def enabled() -> bool:
+    return mode() != "off"
+
+
+def daily_budget() -> float:
+    return float(config.env("DATAFORSEO_DAILY_BUDGET_USD", "5"))
+
+
+def location() -> dict:
+    return {"location_code": config.DATAFORSEO_LOCATION_CODE, "language_code": config.env("DATAFORSEO_LANGUAGE", "en")}
+
+
+# ---------- transport ----------
+
+def _key(path: str, task: dict) -> str:
+    raw = path + "|" + json.dumps(task, sort_keys=True)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _fixture(path: str, task: dict) -> dict:
+    """Recorded response for a path. Fixture files may contain {{target}}, {{target2}} and {{keyword}}
+    placeholders, which are filled from the request so sample data lines up with the site analysed."""
+    name = path.replace("/", "__") + ".json"
+    file = FIXTURES / name
+    if not file.exists():
+        raise DataForSEOError(f"No recorded sample for {path}")
+    text = file.read_text()
+    subs = {
+        "target": task.get("target") or task.get("target1") or "",
+        "target2": task.get("target2") or "",
+        "keyword": task.get("keyword") or task.get("user_prompt") or "",
+    }
+    targets = task.get("targets") or []
+    if targets:
+        subs["target"] = targets[0]
+    for k, v in subs.items():
+        text = text.replace("{{" + k + "}}", json.dumps(str(v))[1:-1])
+    body = json.loads(text)
+    if len(targets) > 1:  # bulk endpoints: one recorded item, repeated per requested target
+        result = body["tasks"][0]["result"][0]
+        template = json.dumps(result["items"][0])
+        result["items"] = [json.loads(template.replace(json.dumps(targets[0])[1:-1], json.dumps(t)[1:-1])) for t in targets]
+    return body
+
+
+def _http(path: str, task: dict) -> dict:
+    base = "https://sandbox.dataforseo.com/v3" if mode() == "sandbox" else "https://api.dataforseo.com/v3"
+    last_exc: Exception | None = None
+    for attempt in range(3):
+        try:
+            resp = httpx.post(
+                f"{base}/{path}",
+                json=[task],
+                auth=(config.DATAFORSEO_LOGIN, config.DATAFORSEO_PASSWORD),
+                timeout=120,
+            )
+            if resp.status_code >= 500 or resp.status_code == 429:
+                raise DataForSEOError(f"HTTP {resp.status_code}")
+            resp.raise_for_status()
+            return resp.json()
+        except (httpx.TransportError, DataForSEOError) as exc:
+            last_exc = exc
+            time.sleep(2 ** attempt)
+    raise DataForSEOError(f"DataForSEO unreachable: {last_exc}")
+
+
+def call(path: str, task: dict, ttl: timedelta = LABS_TTL) -> dict:
+    """Run one task and return its result object (result[0]), or {} when there is no result.
+
+    Raises DataForSEOError on API errors and BudgetExceeded when today's budget is spent."""
+    m = mode()
+    if m == "off":
+        raise DataForSEOError("Search data is off (no DataForSEO login).")
+    key = _key(f"{m}:{path}", task)
+    if m != "demo":
+        cached = store.cache_get(key, ttl)
+        if cached is not None:
+            return cached
+    if m == "live" and store.spend_since(24) >= daily_budget():
+        raise BudgetExceeded("Today's search-data budget is used up; try again tomorrow.")
+
+    body = _fixture(path, task) if m == "demo" else _http(path, task)
+    if body.get("status_code") not in (None, 20000):
+        raise DataForSEOError(body.get("status_message") or "DataForSEO error")
+    tasks = body.get("tasks") or []
+    if not tasks:
+        raise DataForSEOError(body.get("status_message") or "DataForSEO returned no task")
+    t = tasks[0]
+    if m == "live":
+        store.record_usage("dataforseo", path, t.get("cost") or body.get("cost") or 0)
+    if t.get("status_code") != 20000:
+        # 40102 = "No Search Results" — a valid, empty answer.
+        if t.get("status_code") == 40102:
+            result = {}
+        else:
+            raise DataForSEOError(f"DataForSEO: {t.get('status_message')} ({t.get('status_code')})")
+    else:
+        result = (t.get("result") or [{}])[0] or {}
+    if m != "demo":
+        store.cache_put(key, path, result)
+    return result
+
+
+# ---------- helpers ----------
+
+def clean_domain(value: str | None) -> str:
+    if not value:
+        return ""
+    v = value.strip().lower()
+    if "://" in v:
+        v = urlparse(v).netloc
+    v = v.split("/")[0]
+    return v[4:] if v.startswith("www.") else v
+
+
+def _organic(metrics: dict | None) -> dict:
+    o = ((metrics or {}).get("organic")) or {}
+    out = {"traffic": round(o.get("etv") or 0), "keywords": o.get("count") or 0}
+    if "pos_1" in o:  # bulk traffic estimates carry only etv and count
+        top3 = (o.get("pos_1") or 0) + (o.get("pos_2_3") or 0)
+        out.update(top3=top3, top10=top3 + (o.get("pos_4_10") or 0))
+    if o.get("estimated_paid_traffic_cost") is not None:
+        out["traffic_value"] = round(o["estimated_paid_traffic_cost"])
+    return out
+
+
+def _keyword_row(kd: dict, serp: dict | None = None) -> dict:
+    info = kd.get("keyword_info") or {}
+    props = kd.get("keyword_properties") or {}
+    intent = (kd.get("search_intent_info") or {}).get("main_intent")
+    row = {
+        "keyword": kd.get("keyword"),
+        "volume": info.get("search_volume") or 0,
+        "cpc": info.get("cpc"),
+        "difficulty": props.get("keyword_difficulty"),
+        "intent": intent,
+    }
+    if serp is not None:
+        row["rank"] = serp.get("rank_group")
+        row["url"] = serp.get("url") or serp.get("relative_url")
+        row["etv"] = serp.get("etv")
+    return row
+
+
+# ---------- Labs: domains ----------
+
+def overview(domain: str) -> dict:
+    res = call("dataforseo_labs/google/domain_rank_overview/live", {"target": domain, **location()})
+    items = res.get("items") or []
+    return _organic(items[0].get("metrics") if items else None)
+
+
+def competitors(domain: str, limit: int = 30) -> list[dict]:
+    """Domains that rank for the same Google searches, with their search metrics."""
+    res = call(
+        "dataforseo_labs/google/competitors_domain/live",
+        {"target": domain, **location(), "item_types": ["organic"], "exclude_top_domains": True, "limit": limit},
+    )
+    out = []
+    for it in res.get("items") or []:
+        d = clean_domain(it.get("domain"))
+        if not d:
+            continue
+        out.append({
+            "domain": d,
+            **_organic(it.get("full_domain_metrics")),
+            "shared_keywords": it.get("intersections") or 0,
+            "avg_position": round(it.get("avg_position") or 0, 1) or None,
+        })
+    return out
+
+
+def ranked_keywords(domain: str, limit: int = 200, max_rank: int = 30) -> dict[str, dict]:
+    """{keyword: {rank, volume, url, difficulty, intent, cpc}} for the domain's biggest keywords."""
+    res = call(
+        "dataforseo_labs/google/ranked_keywords/live",
+        {
+            "target": domain,
+            **location(),
+            "limit": limit,
+            "order_by": ["keyword_data.keyword_info.search_volume,desc"],
+            "filters": ["ranked_serp_element.serp_item.rank_group", "<=", max_rank],
+        },
+    )
+    out = {}
+    for it in res.get("items") or []:
+        kd = it.get("keyword_data") or {}
+        serp = ((it.get("ranked_serp_element") or {}).get("serp_item")) or {}
+        row = _keyword_row(kd, serp)
+        if row["keyword"]:
+            out[row["keyword"]] = {k: v for k, v in row.items() if k != "keyword"}
+    return out
+
+
+def keyword_gap(competitor: str, you: str, limit: int = 50) -> list[dict]:
+    """Searches where `competitor` ranks in the top 20 and `you` don't rank at all."""
+    res = call(
+        "dataforseo_labs/google/domain_intersection/live",
+        {
+            "target1": competitor,
+            "target2": you,
+            **location(),
+            "intersections": False,
+            "limit": limit,
+            "order_by": ["keyword_data.keyword_info.search_volume,desc"],
+            "filters": ["first_domain_serp_element.rank_group", "<=", 20],
+        },
+    )
+    out = []
+    for it in res.get("items") or []:
+        kd = it.get("keyword_data") or {}
+        first = it.get("first_domain_serp_element") or {}
+        row = _keyword_row(kd, first)
+        if row["keyword"]:
+            out.append(row)
+    return out
+
+
+def site_keywords(domain: str, limit: int = 50) -> list[dict]:
+    """Keywords Google associates with a site (whether or not it ranks yet)."""
+    res = call(
+        "dataforseo_labs/google/keywords_for_site/live",
+        {"target": domain, **location(), "limit": limit, "order_by": ["keyword_info.search_volume,desc"]},
+    )
+    out = []
+    for it in res.get("items") or []:
+        row = _keyword_row(it)
+        if row["keyword"]:
+            out.append(row)
+    return out
+
+
+def traffic_estimates(domains: list[str]) -> dict[str, dict]:
+    """Organic traffic for up to 1,000 domains in one cheap call."""
+    if not domains:
+        return {}
+    res = call(
+        "dataforseo_labs/google/bulk_traffic_estimation/live",
+        {"targets": domains[:1000], **location(), "item_types": ["organic"]},
+    )
+    out = {}
+    for it in res.get("items") or []:
+        out[clean_domain(it.get("target"))] = _organic(it.get("metrics"))
+    return out
+
+
+# ---------- backlinks ----------
+
+def backlinks(domain: str) -> dict:
+    res = call("backlinks/summary/live", {"target": domain, "include_subdomains": True})
+    return {
+        "backlinks": res.get("backlinks") or 0,
+        "referring_domains": res.get("referring_domains") or 0,
+        "domain_rank": res.get("rank") or 0,
+    }
+
+
+# ---------- live Google results ----------
+
+def serp(keyword: str, depth: int = 20) -> dict:
+    """Live Google results for one search: organic listings plus the AI Overview, if one shows."""
+    res = call(
+        "serp/google/organic/live/advanced",
+        {"keyword": keyword, **location(), "device": "desktop", "depth": depth, "load_async_ai_overview": True},
+        ttl=LIVE_TTL,
+    )
+    organic, overview_refs, overview_text, shopping = [], [], [], []
+    for it in res.get("items") or []:
+        kind = it.get("type")
+        if kind == "organic":
+            organic.append({
+                "domain": clean_domain(it.get("domain") or it.get("url")),
+                "url": it.get("url"),
+                "rank": it.get("rank_group"),
+                "title": it.get("title"),
+            })
+        elif kind == "ai_overview":
+            text, refs = _overview_parts(it)
+            overview_text.append(text)
+            overview_refs += refs
+        elif kind in ("popular_products", "shopping", "paid"):
+            shopping.append({"type": kind, "domain": clean_domain(it.get("domain") or it.get("url")), "title": it.get("title")})
+    return {
+        "keyword": keyword,
+        "organic": organic,
+        "ai_overview": {"present": bool(overview_refs or any(overview_text)), "text": "\n".join(t for t in overview_text if t), "references": _dedupe(overview_refs)},
+        "ads_and_shopping": shopping,
+    }
+
+
+def _overview_parts(item: dict) -> tuple[str, list[dict]]:
+    """Text and cited sites of one AI Overview / AI Mode block (references sit on the block and on its elements)."""
+    texts = [sub.get("markdown") or sub.get("text") for sub in item.get("items") or [] if sub.get("markdown") or sub.get("text")]
+    text = item.get("markdown") or "\n".join(texts)
+    refs = []
+    for ref in (item.get("references") or []) + [r for sub in item.get("items") or [] for r in sub.get("references") or []]:
+        refs.append({"domain": clean_domain(ref.get("domain") or ref.get("url")), "url": ref.get("url"), "title": ref.get("title") or ref.get("source")})
+    return text or "", refs
+
+
+def ai_mode(keyword: str) -> dict:
+    """Google AI Mode answer for a search: its text and the sites it cites."""
+    res = call("serp/google/ai_mode/live/advanced", {"keyword": keyword, **location(), "device": "desktop"}, ttl=LIVE_TTL)
+    text, refs = [], []
+    for it in res.get("items") or []:
+        if it.get("type") == "ai_overview":
+            t, r = _overview_parts(it)
+            text.append(t)
+            refs += r
+    return {"text": "\n".join(t for t in text if t), "references": _dedupe(refs)}
+
+
+LLM_ENGINES = {
+    "chatgpt": ("ai_optimization/chat_gpt/llm_responses/live", "gpt-4.1-mini"),
+    "gemini": ("ai_optimization/gemini/llm_responses/live", "gemini-2.5-flash"),
+}
+
+
+def llm_answer(engine: str, prompt: str) -> dict:
+    """Ask ChatGPT or Gemini (with web search on, as a shopper would) and return text + cited sites."""
+    path, default_model = LLM_ENGINES[engine]
+    model = config.env(f"DATAFORSEO_{engine.upper()}_MODEL", default_model)
+    task = {"user_prompt": prompt, "model_name": model, "web_search": True, "max_output_tokens": 1000}
+    if engine == "chatgpt":
+        task["web_search_country_iso_code"] = config.env("DATAFORSEO_COUNTRY", "GB")
+    res = call(path, task, ttl=LIVE_TTL)
+    text, refs = [], []
+    for it in res.get("items") or []:
+        if it.get("type") not in (None, "message"):
+            continue  # skip "reasoning" summaries
+        for sec in it.get("sections") or []:
+            if sec.get("type") not in (None, "text"):
+                continue
+            if sec.get("text"):
+                text.append(sec["text"])
+            for ann in sec.get("annotations") or []:
+                link = ann.get("direct_url") or ann.get("url")  # Gemini's url is a Google redirect
+                refs.append({"domain": clean_domain(link), "url": link, "title": ann.get("title")})
+    return {"text": "\n".join(text), "references": _dedupe(refs)}
+
+
+def _dedupe(refs: list[dict]) -> list[dict]:
+    seen, out = set(), []
+    for r in refs:
+        k = (r.get("domain"), r.get("url"))
+        if r.get("domain") and k not in seen:
+            seen.add(k)
+            out.append(r)
+    return out
+
+
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")

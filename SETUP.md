@@ -96,7 +96,10 @@ All limits live in `app/plans.py`. To give someone a paid plan for free, set
 1. Create a DataForSEO account. Your API login and password are in the dashboard under **API Access**
    (they are different from your website password).
 2. In Render set `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`.
-3. To test for free first, also set `DATAFORSEO_SANDBOX=1` (returns dummy data). Remove it to go live.
+3. To test for free first, set `DATAFORSEO_MODE=sandbox` (dummy data), or `DATAFORSEO_MODE=demo` to run on
+   recorded sample responses without any account. Remove it to go live.
+4. `DATAFORSEO_DAILY_BUDGET_USD` (default 5) stops paid calls for the day once that much is spent.
+   `/admin` shows the last 30 days of spend by endpoint.
 
 ## Step 5b: Page speed (Google PageSpeed Insights)
 
@@ -134,7 +137,7 @@ logs for that id to see exactly what happened.
 - [ ] `APP_URL` is your real https address (custom domain if you have one).
 - [ ] `ADMIN_EMAILS` set; `/admin` opens for you.
 - [ ] `SENTRY_DSN` set (recommended).
-- [ ] Remove `DATAFORSEO_SANDBOX`.
+- [ ] Remove `DATAFORSEO_MODE` (or set it to `live`) and check `DATAFORSEO_DAILY_BUDGET_USD`.
 - [ ] Privacy policy and terms pages linked from the site (needed for Stripe and the Chrome Web Store).
 
 ## How it runs (and why it's this simple)
