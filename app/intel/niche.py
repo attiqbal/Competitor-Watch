@@ -23,6 +23,7 @@ VARIANT_WORDS = set("""
 black white grey gray navy blue red green pink purple yellow orange brown beige cream ivory khaki olive
 burgundy maroon teal turquoise lilac lavender charcoal silver gold multi multicolour multicolor neon
 xs xxs xl xxl xxxl xxxxl size sizes junior senior youth adult one two three four five six pair pairs
+oz ozs ml ltr litre litres cm mm kg lb lbs inch inches pk
 """.split())
 
 # word -> category, checked in order. Simple on purpose: the label shown to users comes from their own words.

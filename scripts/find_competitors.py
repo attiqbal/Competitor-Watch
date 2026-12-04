@@ -2,7 +2,7 @@
 
     DATAFORSEO_MODE=live DATABASE_PATH=data/live.db python scripts/find_competitors.py wavesstudios.com --max-spend 0.06
 
-Much cheaper than a full report (no keyword gaps, backlinks or AI answers): roughly $0.03-0.06 a site, and
+Much cheaper than a full report (no keyword gaps, backlinks or AI answers): roughly $0.05-0.07 a site (live run, Dec 2026: teamsupply.uk cost about $0.06), and
 anything already in the database's cache is free. --max-spend stops paid calls once this run has spent that much.
 Writes <out>/<domain>.json with the niche, market searches, candidates and exclusions.
 """
@@ -81,7 +81,8 @@ def main() -> None:
         for c in picked:
             print(f"  {c['domain']:28} visits={c.get('traffic')!s:>9} score={c.get('relevance', round(c['prescore'] * 100))} "
                   f"by={'+'.join(c['found_by'])} | {c.get('why_competitor')}")
-        print("Runners-up:", ", ".join(c["domain"] for c in cands[len(picked):len(picked) + 8]))
+        picked_set = {c["domain"] for c in picked}
+        print("Runners-up:", ", ".join([c["domain"] for c in cands if c["domain"] not in picked_set][:8]))
         print("Set aside:")
         for e in found["excluded"][:15]:
             print(f"  {e['domain']:28} {e['reason']}")

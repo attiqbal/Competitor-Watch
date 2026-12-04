@@ -316,7 +316,10 @@ def explain(c: dict, your_niche: dict, n_searches: int) -> str:
     if hits:
         best = min(hits, key=lambda h: h["rank"])
         parts.append(f"shows up in {len(hits)} of {n_searches} searches for your products (#{best['rank']} for \"{best['search']}\")")
-    shared_terms = [t for t in (your_niche.get("terms") or []) if t in set((c.get("niche") or {}).get("terms") or [])]
+    # Only words that name a kind of product you sell ("racket", "glove"), not brand names you both stock.
+    kinds = {niche_mod._stem(w) for ph in your_niche.get("product_phrases") or [] for w in ph.split()}
+    shared_terms = [t for t in (your_niche.get("terms") or [])
+                    if t in set((c.get("niche") or {}).get("terms") or []) and (not kinds or t in kinds)]
     if shared_terms:
         parts.append("sells similar things (" + ", ".join(shared_terms[:3]) + ")")
     if c.get("traffic") is not None and "manual" not in c["found_by"]:

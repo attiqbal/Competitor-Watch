@@ -219,3 +219,13 @@ def _wait(client, url):
 
 
 from app.main import app  # noqa: E402
+
+
+def test_units_are_not_product_kinds_and_reasons_skip_shared_brands():
+    """From the live teamsupply.uk run: 'bottle ozs' as a product kind, 'sells similar things (head)'."""
+    names = ["nike water bottle 16 oz", "nike water bottle 24oz", "camelbak water bottle 750 ml"]
+    assert niche.product_phrases(names, set()) == ["water bottles"]
+    c = {"domain": "racketworld.co.uk", "found_by": ["market"], "niche": {"terms": ["head", "racket"]}}
+    mine = {"terms": ["head", "racket"], "product_phrases": ["tennis rackets"]}
+    why = discovery.explain(c, mine, 2)
+    assert "racket" in why and "head" not in why
