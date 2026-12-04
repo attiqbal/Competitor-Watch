@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <h1>See how your store stacks up against your competitors</h1>
+  <p class="lead">Enter your website. We'll work out what you sell, find who you compete with on Google,
+     compare you side by side, and tell you what to improve and how to win their customers.</p>
+  <form method="post" action="/analyse" class="analyse">
+    <input name="url" placeholder="yourstore.co.uk" value="{{ prefill }}" required autofocus>
+    <button type="submit">Analyse my store</button>
+    <details {% if not search_data %}open{% endif %}>
+      <summary>Already know your competitors? (optional)</summary>
+      <textarea name="competitors" rows="3" placeholder="competitor-one.co.uk&#10;competitor-two.com"></textarea>
+      {% if not search_data %}<p class="muted">Automatic competitor finding is switched off on this server, so list a few here.</p>{% endif %}
+    </details>
+  </form>
+  <p class="muted">Free. No sign-up needed. Takes about a minute.</p>
+</section>
+<section class="steps">
+  <div><b>1. Your store</b><p>What you sell, your prices, how Google sees your home page.</p></div>
+  <div><b>2. Your competitors</b><p>The stores that rank for the same searches as you.</p></div>
+  <div><b>3. Side by side</b><p>Estimated Google traffic, keywords, rankings, prices.</p></div>
+  <div><b>4. What to do</b><p>Plain-English fixes and ways to win their customers. Then a weekly email when they change something.</p></div>
+</section>
+{% endblock %}

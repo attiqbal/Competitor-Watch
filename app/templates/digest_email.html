@@ -1,0 +1,30 @@
+<!doctype html>
+<html><body style="margin:0;background:#f3f4f6">
+<div style="font-family:Arial,Helvetica,sans-serif;max-width:620px;margin:0 auto;padding:24px;color:#1f2937;background:#ffffff">
+  <p style="color:#6b7280;font-size:13px;margin:0">{{ app_name }} · week ending {{ date }}</p>
+  <h1 style="font-size:22px;margin:8px 0 12px">Your competitor digest</h1>
+  <p style="font-size:15px;line-height:1.5">{{ intro }}</p>
+
+  {% for name, cats in by_comp.items() %}
+  <div style="border:1px solid #e5e7eb;border-radius:8px;padding:16px;margin:18px 0">
+    <h2 style="font-size:18px;margin:0 0 6px">{{ name }}</h2>
+    {% set n = notes.get(name) %}
+    {% if n and n.what_it_means %}<p style="margin:6px 0;line-height:1.5">{{ n.what_it_means }}</p>{% endif %}
+    {% if n and n.what_to_do %}<p style="margin:6px 0;padding:8px 10px;background:#eff6ff;border-radius:6px;line-height:1.5"><b>What you could do:</b> {{ n.what_to_do }}</p>{% endif %}
+    {% for cat, items in cats.items() %}
+      <h3 style="font-size:14px;margin:14px 0 4px;color:#374151">{{ labels.get(cat, cat) }}</h3>
+      <ul style="margin:0;padding-left:18px;line-height:1.5;font-size:14px">
+      {% for ch in items %}
+        <li>{% if ch.page_url %}<a href="{{ ch.page_url }}" style="color:#1f2937">{{ ch.summary }}</a>{% else %}{{ ch.summary }}{% endif %}</li>
+      {% endfor %}
+      </ul>
+    {% endfor %}
+  </div>
+  {% endfor %}
+
+  {% if quiet %}<p style="color:#6b7280;font-size:14px">No changes this week from: {{ quiet|join(", ") }}.</p>{% endif %}
+
+  <p style="margin-top:24px"><a href="{{ app_url }}/dashboard" style="background:#2563eb;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Open your dashboard</a></p>
+  <p style="color:#9ca3af;font-size:12px;margin-top:24px">You get this because you watch competitors on {{ app_name }}. Turn it off in your dashboard settings.</p>
+</div>
+</body></html>
