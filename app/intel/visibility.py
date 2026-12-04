@@ -54,9 +54,9 @@ def brand_name(domain: str, title: str | None = None) -> str:
     """The shop's name as people would write it: from the title when it matches the domain, else the domain."""
     stem = re.sub(r"[^a-z0-9]", "", domain.split(".")[0].lower())
     for part in re.split(r"\s[|–—:-]\s", title or ""):
-        joined = _key(part)
-        if joined and len(joined) >= 3 and (joined == stem or joined in stem or stem in joined) and len(part) <= 40:
-            return part.strip()
+        for joined in {_key(part), re.sub(r"[^a-z0-9]", "", part.lower())}:  # "H&M" is hm.com, "Wick & Willow" wickandwillow
+            if joined and len(joined) >= 2 and (joined == stem or (len(joined) >= 3 and (joined in stem or stem in joined))) and len(part) <= 40:
+                return part.strip()
     return domain.split(".")[0]
 
 

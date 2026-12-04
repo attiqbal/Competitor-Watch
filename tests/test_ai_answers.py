@@ -41,7 +41,9 @@ def test_shop_questions_use_product_types_and_searches_not_the_brand():
 
 def test_service_site_questions_come_from_the_headline():
     site = {"title": "Mock Test Room: IELTS, PTE, TOEFL, OET", "h1": "IELTS, PTE, TOEFL and OET practice tests", "sample_products": []}
-    qs = questions.generate(site, "mocktestroom.com", {"label": "practice"})
+    # The live niche reading counted the exam names as the site's brand; questions must not drop them.
+    qs = questions.generate(site, "mocktestroom.com", {"label": "practice", "brand_words": ["ielts", "mock", "oet", "pte", "room", "test", "toefl"]},
+                            brand_name="mocktestroom")
     texts = [q["text"] for q in qs]
     assert texts[0] == "What is the best website for IELTS practice tests?"
     assert any("PTE practice tests" in t for t in texts)

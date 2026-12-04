@@ -152,18 +152,21 @@ def _nice_price(p: float | None) -> int | None:
 
 
 def _brand_set(domain: str, niche: dict | None, brand_name: str | None) -> set[str]:
+    """The site's own name: the domain stem, the brand as written squashed, and name words of 5+ letters
+    that are part of the domain ('waves', 'studios'). Niche brand words are only trusted when they are part
+    of the domain: titles like 'Mock Test Room: IELTS, PTE' would otherwise make 'ielts' a brand word."""
     stem = re.sub(r"[^a-z0-9]", "", domain.split(".")[0].lower())
-    out = {stem, *((niche or {}).get("brand_words") or [])}
-    for w in _WORD.findall((brand_name or "").lower()):
-        if len(w) >= 3 and w not in _NOISE:
+    out = {stem, re.sub(r"[^a-z0-9]", "", (brand_name or "").lower())}
+    for w in [*((niche or {}).get("brand_words") or []), *_WORD.findall((brand_name or "").lower())]:
+        if len(w) >= 5 and w in stem and w not in _NOISE:
             out.add(w)
-    return {b for b in out if b}
+    return {b for b in out if len(b) >= 2}
 
 
 def mentions_brand(text: str, brand: set[str]) -> bool:
     low = re.sub(r"[^a-z0-9 ]", "", (text or "").lower())
     squashed = low.replace(" ", "")
-    return any(b in low.split() or (len(b) >= 6 and b in squashed) for b in brand)
+    return any(b in low.split() or (len(b) >= 6 and b in squashed) for b in brand)  # squashed: "Mock Test Room" -> mocktestroom
 
 
 def topics(site: dict, domain: str, niche: dict | None = None, search_keywords: list[dict] | None = None,
@@ -206,7 +209,7 @@ def _rule_questions(kind: str, ts: list[str], site: dict, niche: dict, competito
     t2 = ts[1] if len(ts) > 1 else None
     t3 = ts[2] if len(ts) > 2 else None
     qs: list[tuple[str, str, str]] = []
-    rival = competitors[0] if competitors else None
+    rival = next((c for c in competitors if len(re.sub(r"[^a-z0-9]", "", c.lower())) >= 3), None)  # "hm" reads badly
     if kind == "shop":
         qs.append(("best", f"What are the best {t1} to buy in {where}?", t1))
         qs.append(("where", f"Where can I buy good {t1} online in {where}?", t1))
