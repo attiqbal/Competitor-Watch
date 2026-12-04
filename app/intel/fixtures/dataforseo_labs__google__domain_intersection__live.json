@@ -1,0 +1,240 @@
+{
+ "version": "0.1.20261120",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0.51 sec.",
+ "cost": 0.0103,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "12040000-0000-0000-0000-000000000001",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0.45 sec.",
+   "cost": 0.0103,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "dataforseo_labs",
+    "google",
+    "domain_intersection",
+    "live"
+   ],
+   "data": {},
+   "result": [
+    {
+     "se_type": "google",
+     "target1": "{{target}}",
+     "target2": "{{target2}}",
+     "location_code": 2826,
+     "language_code": "en",
+     "total_count": 230,
+     "items_count": 5,
+     "items": [
+      {
+       "se_type": "google",
+       "keyword_data": {
+        "se_type": "google",
+        "keyword": "wax melts",
+        "location_code": 2826,
+        "language_code": "en",
+        "keyword_info": {
+         "se_type": "google",
+         "competition": 0.8,
+         "competition_level": "HIGH",
+         "cpc": 0.6,
+         "search_volume": 12100
+        },
+        "keyword_properties": {
+         "se_type": "google",
+         "keyword_difficulty": 34,
+         "detected_language": "en",
+         "words_count": 2
+        },
+        "search_intent_info": {
+         "se_type": "google",
+         "main_intent": "transactional",
+         "foreign_intent": null
+        }
+       },
+       "first_domain_serp_element": {
+        "se_type": "google",
+        "type": "organic",
+        "rank_group": 3,
+        "rank_absolute": 3,
+        "position": "left",
+        "domain": "{{target}}",
+        "title": "Wax Melts",
+        "url": "https://{{target}}/wax-melts",
+        "etv": 0,
+        "is_featured_snippet": false
+       },
+       "second_domain_serp_element": null
+      },
+      {
+       "se_type": "google",
+       "keyword_data": {
+        "se_type": "google",
+        "keyword": "luxury candles uk",
+        "location_code": 2826,
+        "language_code": "en",
+        "keyword_info": {
+         "se_type": "google",
+         "competition": 0.8,
+         "competition_level": "HIGH",
+         "cpc": 0.6,
+         "search_volume": 2900
+        },
+        "keyword_properties": {
+         "se_type": "google",
+         "keyword_difficulty": 47,
+         "detected_language": "en",
+         "words_count": 3
+        },
+        "search_intent_info": {
+         "se_type": "google",
+         "main_intent": "commercial",
+         "foreign_intent": null
+        }
+       },
+       "first_domain_serp_element": {
+        "se_type": "google",
+        "type": "organic",
+        "rank_group": 5,
+        "rank_absolute": 5,
+        "position": "left",
+        "domain": "{{target}}",
+        "title": "Luxury Candles Uk",
+        "url": "https://{{target}}/luxury-candles-uk",
+        "etv": 0,
+        "is_featured_snippet": false
+       },
+       "second_domain_serp_element": null
+      },
+      {
+       "se_type": "google",
+       "keyword_data": {
+        "se_type": "google",
+        "keyword": "candle subscription box",
+        "location_code": 2826,
+        "language_code": "en",
+        "keyword_info": {
+         "se_type": "google",
+         "competition": 0.8,
+         "competition_level": "HIGH",
+         "cpc": 0.6,
+         "search_volume": 880
+        },
+        "keyword_properties": {
+         "se_type": "google",
+         "keyword_difficulty": 19,
+         "detected_language": "en",
+         "words_count": 3
+        },
+        "search_intent_info": {
+         "se_type": "google",
+         "main_intent": "transactional",
+         "foreign_intent": null
+        }
+       },
+       "first_domain_serp_element": {
+        "se_type": "google",
+        "type": "organic",
+        "rank_group": 2,
+        "rank_absolute": 2,
+        "position": "left",
+        "domain": "{{target}}",
+        "title": "Candle Subscription Box",
+        "url": "https://{{target}}/candle-subscription-box",
+        "etv": 0,
+        "is_featured_snippet": false
+       },
+       "second_domain_serp_element": null
+      },
+      {
+       "se_type": "google",
+       "keyword_data": {
+        "se_type": "google",
+        "keyword": "vegan candles",
+        "location_code": 2826,
+        "language_code": "en",
+        "keyword_info": {
+         "se_type": "google",
+         "competition": 0.8,
+         "competition_level": "HIGH",
+         "cpc": 0.6,
+         "search_volume": 1600
+        },
+        "keyword_properties": {
+         "se_type": "google",
+         "keyword_difficulty": 25,
+         "detected_language": "en",
+         "words_count": 2
+        },
+        "search_intent_info": {
+         "se_type": "google",
+         "main_intent": "commercial",
+         "foreign_intent": null
+        }
+       },
+       "first_domain_serp_element": {
+        "se_type": "google",
+        "type": "organic",
+        "rank_group": 7,
+        "rank_absolute": 7,
+        "position": "left",
+        "domain": "{{target}}",
+        "title": "Vegan Candles",
+        "url": "https://{{target}}/vegan-candles",
+        "etv": 0,
+        "is_featured_snippet": false
+       },
+       "second_domain_serp_element": null
+      },
+      {
+       "se_type": "google",
+       "keyword_data": {
+        "se_type": "google",
+        "keyword": "how to make candles last longer",
+        "location_code": 2826,
+        "language_code": "en",
+        "keyword_info": {
+         "se_type": "google",
+         "competition": 0.8,
+         "competition_level": "HIGH",
+         "cpc": 0.6,
+         "search_volume": 2400
+        },
+        "keyword_properties": {
+         "se_type": "google",
+         "keyword_difficulty": 12,
+         "detected_language": "en",
+         "words_count": 6
+        },
+        "search_intent_info": {
+         "se_type": "google",
+         "main_intent": "informational",
+         "foreign_intent": null
+        }
+       },
+       "first_domain_serp_element": {
+        "se_type": "google",
+        "type": "organic",
+        "rank_group": 4,
+        "rank_absolute": 4,
+        "position": "left",
+        "domain": "{{target}}",
+        "title": "How To Make Candles Last Longer",
+        "url": "https://{{target}}/how-to-make-candles-last-longer",
+        "etv": 0,
+        "is_featured_snippet": false
+       },
+       "second_domain_serp_element": null
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

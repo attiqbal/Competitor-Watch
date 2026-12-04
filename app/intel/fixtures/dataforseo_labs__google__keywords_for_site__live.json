@@ -1,0 +1,113 @@
+{
+ "version": "0.1.20261120",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0.51 sec.",
+ "cost": 0.0103,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "12040000-0000-0000-0000-000000000001",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0.45 sec.",
+   "cost": 0.0103,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "dataforseo_labs",
+    "google",
+    "keywords_for_site",
+    "live"
+   ],
+   "data": {},
+   "result": [
+    {
+     "se_type": "google",
+     "target": "{{target}}",
+     "location_code": 2826,
+     "language_code": "en",
+     "total_count": 900,
+     "items_count": 3,
+     "offset": 0,
+     "offset_token": "eyJzYW1wbGUiOnRydWV9",
+     "items": [
+      {
+       "se_type": "google",
+       "keyword": "soy candles",
+       "location_code": 2826,
+       "language_code": "en",
+       "keyword_info": {
+        "se_type": "google",
+        "competition": 0.8,
+        "competition_level": "HIGH",
+        "cpc": 0.6,
+        "search_volume": 6600
+       },
+       "keyword_properties": {
+        "se_type": "google",
+        "keyword_difficulty": 41,
+        "detected_language": "en",
+        "words_count": 2
+       },
+       "search_intent_info": {
+        "se_type": "google",
+        "main_intent": "commercial",
+        "foreign_intent": null
+       }
+      },
+      {
+       "se_type": "google",
+       "keyword": "scented candles",
+       "location_code": 2826,
+       "language_code": "en",
+       "keyword_info": {
+        "se_type": "google",
+        "competition": 0.8,
+        "competition_level": "HIGH",
+        "cpc": 0.6,
+        "search_volume": 14800
+       },
+       "keyword_properties": {
+        "se_type": "google",
+        "keyword_difficulty": 55,
+        "detected_language": "en",
+        "words_count": 2
+       },
+       "search_intent_info": {
+        "se_type": "google",
+        "main_intent": "commercial",
+        "foreign_intent": null
+       }
+      },
+      {
+       "se_type": "google",
+       "keyword": "reed diffuser",
+       "location_code": 2826,
+       "language_code": "en",
+       "keyword_info": {
+        "se_type": "google",
+        "competition": 0.8,
+        "competition_level": "HIGH",
+        "cpc": 0.6,
+        "search_volume": 5400
+       },
+       "keyword_properties": {
+        "se_type": "google",
+        "keyword_difficulty": 38,
+        "detected_language": "en",
+        "words_count": 2
+       },
+       "search_intent_info": {
+        "se_type": "google",
+        "main_intent": "commercial",
+        "foreign_intent": null
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

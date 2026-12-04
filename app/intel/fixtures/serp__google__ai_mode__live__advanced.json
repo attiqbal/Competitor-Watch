@@ -1,0 +1,100 @@
+{
+ "version": "0.1.20261120",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0.51 sec.",
+ "cost": 0.004,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "12040000-0000-0000-0000-000000000001",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0.45 sec.",
+   "cost": 0.004,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "serp",
+    "google",
+    "ai_mode",
+    "live",
+    "advanced"
+   ],
+   "data": {},
+   "result": [
+    {
+     "keyword": "{{keyword}}",
+     "type": "ai_mode",
+     "se_domain": "google.co.uk",
+     "location_code": 2826,
+     "language_code": "en",
+     "check_url": "https://www.google.co.uk/search?q={{keyword}}&udm=50",
+     "datetime": "2026-12-04 09:00:00 +00:00",
+     "spell": null,
+     "refinement_chips": null,
+     "item_types": [
+      "ai_overview"
+     ],
+     "se_results_count": 0,
+     "items_count": 1,
+     "items": [
+      {
+       "type": "ai_overview",
+       "rank_group": 1,
+       "rank_absolute": 1,
+       "page": 1,
+       "position": "left",
+       "xpath": "/html[1]/body[1]/div[2]",
+       "markdown": "For {{keyword}}, shoppers often recommend **Ember & Oak** and **The Glow House**.",
+       "items": [
+        {
+         "type": "ai_overview_element",
+         "position": "left",
+         "title": null,
+         "text": "Ember & Oak and The Glow House are often recommended.",
+         "markdown": null,
+         "links": null,
+         "images": null,
+         "references": [
+          {
+           "type": "ai_overview_reference",
+           "position": "left",
+           "source": "Ember & Oak",
+           "domain": "emberandoak.example",
+           "url": "https://emberandoak.example/candles",
+           "title": "Wooden wick candles",
+           "text": "…"
+          }
+         ]
+        }
+       ],
+       "references": [
+        {
+         "type": "ai_overview_reference",
+         "position": "left",
+         "source": "Ember & Oak",
+         "domain": "emberandoak.example",
+         "url": "https://emberandoak.example/candles",
+         "title": "Wooden wick candles",
+         "text": "…"
+        },
+        {
+         "type": "ai_overview_reference",
+         "position": "left",
+         "source": "The Glow House",
+         "domain": "theglowhouse.example",
+         "url": "https://theglowhouse.example/soy",
+         "title": "Soy wax candles",
+         "text": "…"
+        }
+       ],
+       "rectangle": null
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

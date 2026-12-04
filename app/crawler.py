@@ -19,6 +19,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app import config
+from app.intel.tracking import page_extras
 
 log = logging.getLogger(__name__)
 
@@ -232,6 +233,7 @@ def parse_page(html: str, url: str, kind: str) -> dict:
                 "availability": availability,
             }
         )
+    snap.update(page_extras(soup, kind, snap.get("price")))
     return snap
 
 
@@ -296,8 +298,11 @@ def site_profile(base_url: str, limit: int = 8, delay: float | None = None) -> d
         "noindex": home.get("noindex"),
         "product_count": len(home.get("product_urls") or []),
         "sample_products": [
-            {"name": p.get("name"), "price": p.get("price"), "currency": p.get("currency")} for p in products
+            {"name": p.get("name"), "price": p.get("price"), "currency": p.get("currency"), "url": u,
+             "compare_at": p.get("compare_at")}
+            for u, p in ((u, pg["snapshot"]) for u, pg in pages.items() if pg["kind"] == "product")
         ],
+        "promo": home.get("promo"),
         "price_low": prices[0] if prices else None,
         "price_high": prices[-1] if prices else None,
         "price_median": prices[len(prices) // 2] if prices else None,

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Admin · {{ app_name }}{% endblock %}
+{% block content %}
+<section class="report-head">
+  <h1>Admin</h1>
+  <p class="muted">{{ totals.users }} users · {{ totals.competitors }} competitors watched · {{ totals.reports_7d }} reports in the last 7 days ·
+    plans: {% for k, n in by_plan.items() %}{{ k }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %} · about £{{ mrr }}/month</p>
+</section>
+
+<section class="card">
+  <h2>Background jobs</h2>
+  <p>{% for k, n in job_stats.items() %}<a href="/admin?jobs={{ k }}">{{ k }}: {{ n }}</a>{% if not loop.last %} · {% endif %}{% else %}No jobs yet.{% endfor %}
+     {% if job_filter %} · <a href="/admin">show all</a>{% endif %}</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>#</th><th>Kind</th><th>Status</th><th>Tries</th><th>Created</th><th>Error</th><th></th></tr></thead>
+    <tbody>
+    {% for j in jobs %}
+      <tr><td>{{ j.id }}</td><td>{{ j.kind }}</td><td>{{ j.status }}</td><td>{{ j.attempts }}/{{ j.max_attempts }}</td>
+        <td>{{ j.created_at[:16]|replace('T', ' ') }}</td>
+        <td>{% if j.last_error %}<details><summary>{{ j.last_error.strip().splitlines()[-1][:80] }}</summary><pre>{{ j.last_error }}</pre></details>{% endif %}</td>
+        <td>{% if j.status == 'failed' %}<form method="post" action="/admin/jobs/{{ j.id }}/retry"><button class="link">Retry</button></form>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card">
+  <h2>Users (latest 200)</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>#</th><th>Email</th><th>Plan</th><th>Status</th><th>Competitors</th><th>Joined</th><th>Last sign-in</th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr><td>{{ u.id }}</td><td>{{ u.email }}</td><td>{{ u.effective_plan }}</td><td>{{ u.subscription_status or '' }}</td>
+        <td>{{ u.competitors }}</td><td>{{ u.created_at[:10] }}</td><td>{{ (u.last_login_at or '')[:10] }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card">
+  <h2>DataForSEO spend, last 30 days</h2>
+  {% if spend %}
+  <table><thead><tr><th>Endpoint</th><th>Calls</th><th>Cost</th></tr></thead><tbody>
+  {% for r in spend %}<tr><td>{{ r.provider }} {{ r.path }}</td><td>{{ r.calls }}</td><td>${{ '%.2f'|format(r.cost or 0) }}</td></tr>{% endfor %}
+  <tr><th>Total</th><td></td><th>${{ '%.2f'|format(spend|sum(attribute='cost') or 0) }}</th></tr>
+  </tbody></table>
+  {% else %}<p class="muted">No paid API calls yet.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Backups</h2>
+  <form method="post" action="/admin/backup"><button class="secondary">Back up now</button></form>
+  <ul>{% for b in backups %}<li>{{ b.name }} ({{ b.size_kb }} KB)</li>{% else %}<li>No backups yet. One is made every night.</li>{% endfor %}</ul>
+</section>
+{% endblock %}

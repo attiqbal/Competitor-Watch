@@ -1,0 +1,314 @@
+{
+ "version": "0.1.20261120",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0.51 sec.",
+ "cost": 0.0103,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "12040000-0000-0000-0000-000000000001",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0.45 sec.",
+   "cost": 0.0103,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "dataforseo_labs",
+    "google",
+    "competitors_domain",
+    "live"
+   ],
+   "data": {},
+   "result": [
+    {
+     "se_type": "google",
+     "target": "{{target}}",
+     "location_code": 2826,
+     "language_code": "en",
+     "total_count": 312,
+     "items_count": 5,
+     "items": [
+      {
+       "se_type": "google",
+       "domain": "{{target}}",
+       "avg_position": 14.2,
+       "sum_position": 9000,
+       "intersections": 640,
+       "full_domain_metrics": {
+        "organic": {
+         "pos_1": 9,
+         "pos_2_3": 31,
+         "pos_4_10": 85,
+         "pos_11_20": 230,
+         "etv": 2300,
+         "count": 1150,
+         "estimated_paid_traffic_cost": 1380.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       },
+       "metrics": {
+        "organic": {
+         "pos_1": 9,
+         "pos_2_3": 31,
+         "pos_4_10": 85,
+         "pos_11_20": 128,
+         "etv": 2300,
+         "count": 640,
+         "estimated_paid_traffic_cost": 1380.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       },
+       "competitor_metrics": {
+        "organic": {
+         "pos_1": 9,
+         "pos_2_3": 31,
+         "pos_4_10": 85,
+         "pos_11_20": 128,
+         "etv": 2300,
+         "count": 640,
+         "estimated_paid_traffic_cost": 1380.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       }
+      },
+      {
+       "se_type": "google",
+       "domain": "wickandwillow.example",
+       "avg_position": 7.9,
+       "sum_position": 2528,
+       "intersections": 320,
+       "full_domain_metrics": {
+        "organic": {
+         "pos_1": 61,
+         "pos_2_3": 140,
+         "pos_4_10": 390,
+         "pos_11_20": 420,
+         "etv": 5400,
+         "count": 2100,
+         "estimated_paid_traffic_cost": 3240.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       },
+       "metrics": {
+        "organic": {
+         "pos_1": 61,
+         "pos_2_3": 140,
+         "pos_4_10": 390,
+         "pos_11_20": 420,
+         "etv": 5400,
+         "count": 2100,
+         "estimated_paid_traffic_cost": 3240.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       },
+       "competitor_metrics": {
+        "organic": {
+         "pos_1": 61,
+         "pos_2_3": 140,
+         "pos_4_10": 390,
+         "pos_11_20": 420,
+         "etv": 5400,
+         "count": 2100,
+         "estimated_paid_traffic_cost": 3240.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       }
+      },
+      {
+       "se_type": "google",
+       "domain": "www.amazon.co.uk",
+       "avg_position": 6.1,
+       "sum_position": 3000,
+       "intersections": 500,
+       "full_domain_metrics": {
+        "organic": {
+         "pos_1": 1,
+         "pos_2_3": 1,
+         "pos_4_10": 1,
+         "pos_11_20": 1800000,
+         "etv": 90000000,
+         "count": 9000000,
+         "estimated_paid_traffic_cost": 54000000.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       },
+       "metrics": {
+        "organic": {
+         "pos_1": 0,
+         "pos_2_3": 0,
+         "pos_4_10": 0,
+         "pos_11_20": 0,
+         "etv": 1,
+         "count": 1,
+         "estimated_paid_traffic_cost": 0.6,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       },
+       "competitor_metrics": {
+        "organic": {
+         "pos_1": 0,
+         "pos_2_3": 0,
+         "pos_4_10": 0,
+         "pos_11_20": 0,
+         "etv": 1,
+         "count": 1,
+         "estimated_paid_traffic_cost": 0.6,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       }
+      },
+      {
+       "se_type": "google",
+       "domain": "emberandoak.example",
+       "avg_position": 9.4,
+       "sum_position": 1974,
+       "intersections": 210,
+       "full_domain_metrics": {
+        "organic": {
+         "pos_1": 30,
+         "pos_2_3": 90,
+         "pos_4_10": 260,
+         "pos_11_20": 280,
+         "etv": 3100,
+         "count": 1400,
+         "estimated_paid_traffic_cost": 1860.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       },
+       "metrics": {
+        "organic": {
+         "pos_1": 30,
+         "pos_2_3": 90,
+         "pos_4_10": 260,
+         "pos_11_20": 280,
+         "etv": 3100,
+         "count": 1400,
+         "estimated_paid_traffic_cost": 1860.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       },
+       "competitor_metrics": {
+        "organic": {
+         "pos_1": 30,
+         "pos_2_3": 90,
+         "pos_4_10": 260,
+         "pos_11_20": 280,
+         "etv": 3100,
+         "count": 1400,
+         "estimated_paid_traffic_cost": 1860.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       }
+      },
+      {
+       "se_type": "google",
+       "domain": "theglowhouse.example",
+       "avg_position": 11.2,
+       "sum_position": 1680,
+       "intersections": 150,
+       "full_domain_metrics": {
+        "organic": {
+         "pos_1": 12,
+         "pos_2_3": 48,
+         "pos_4_10": 170,
+         "pos_11_20": 160,
+         "etv": 1900,
+         "count": 800,
+         "estimated_paid_traffic_cost": 1140.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       },
+       "metrics": {
+        "organic": {
+         "pos_1": 12,
+         "pos_2_3": 48,
+         "pos_4_10": 170,
+         "pos_11_20": 160,
+         "etv": 1900,
+         "count": 800,
+         "estimated_paid_traffic_cost": 1140.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       },
+       "competitor_metrics": {
+        "organic": {
+         "pos_1": 12,
+         "pos_2_3": 48,
+         "pos_4_10": 170,
+         "pos_11_20": 160,
+         "etv": 1900,
+         "count": 800,
+         "estimated_paid_traffic_cost": 1140.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

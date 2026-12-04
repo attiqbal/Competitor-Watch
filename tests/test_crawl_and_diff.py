@@ -69,7 +69,7 @@ def test_digest_without_ai_or_email(shop):
     jobs.check_competitor(cid)
     digest_id = jobs.send_digest(db.get_user(user["id"]))
     d = db.get_digest(user["id"], digest_id)
-    assert "1 competitor change this week" == d["subject"]
+    assert "1 competitor move worth a look this week" == d["subject"]  # a 25% price rise is important
     assert "Lavender Candle: price raised from £20 to £25 (+25%)" in d["html"]
     assert d["emailed"] == 0
     assert db.pending_changes(user["id"]) == []  # changes are marked as sent

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Competitor Watch</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="../icons/icon32.png" alt="" width="20" height="20">
+      <span>Competitor Watch</span>
+    </div>
+    <div class="top-actions">
+      <button id="rerun" class="icon-btn" title="Run the audit again" aria-label="Run the audit again">↻</button>
+      <button id="export" class="icon-btn" title="Copy the report" aria-label="Copy the report">⧉</button>
+    </div>
+  </header>
+
+  <section id="hero" class="hero" hidden>
+    <div class="ring-wrap">
+      <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
+        <circle id="ring-fg" class="ring-fg" cx="60" cy="60" r="52"></circle>
+      </svg>
+      <div class="ring-label"><b id="score">–</b><small id="grade"></small></div>
+    </div>
+    <div class="hero-text">
+      <div id="page-url" class="url"></div>
+      <div id="chips" class="chips"></div>
+      <div id="counts" class="counts"></div>
+      <div id="trend" class="trend"></div>
+    </div>
+  </section>
+
+  <nav id="tabs" class="tabs" role="tablist" hidden>
+    <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+    <button role="tab" data-tab="issues">Fixes</button>
+    <button role="tab" data-tab="ai">AI search</button>
+    <button role="tab" data-tab="page">Page</button>
+    <button role="tab" data-tab="compare">Compare</button>
+  </nav>
+
+  <main id="main">
+    <div id="status" class="status">
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Checking this page…</p>
+    </div>
+    <section id="tab-overview" class="panel" hidden></section>
+    <section id="tab-issues" class="panel" hidden></section>
+    <section id="tab-ai" class="panel" hidden></section>
+    <section id="tab-page" class="panel" hidden></section>
+    <section id="tab-compare" class="panel" hidden></section>
+  </main>
+
+  <footer class="foot">
+    <span>🔒 Runs on your computer. Nothing is sent anywhere.</span>
+    <a id="privacy" href="../store/privacy-policy.html" target="_blank" rel="noopener">Privacy</a>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="../config.js"></script>
+  <script src="../engine/collect.js"></script>
+  <script src="../engine/robots.js"></script>
+  <script src="../engine/rules.js"></script>
+  <script src="../engine/compare.js"></script>
+  <script src="ui.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,68 @@
+{
+ "version": "0.1.20261120",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0.51 sec.",
+ "cost": 0.02,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "12040000-0000-0000-0000-000000000001",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0.45 sec.",
+   "cost": 0.02,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "backlinks",
+    "summary",
+    "live"
+   ],
+   "data": {},
+   "result": [
+    {
+     "target": "{{target}}",
+     "first_seen": "2021-03-02 10:00:00 +00:00",
+     "lost_date": null,
+     "rank": 212,
+     "backlinks": 4810,
+     "backlinks_spam_score": 4,
+     "crawled_pages": 310,
+     "info": {
+      "server": "cloudflare",
+      "cms": "shopify",
+      "platform_type": [
+       "ecommerce"
+      ],
+      "ip_address": "23.227.38.65",
+      "country": "GB",
+      "is_ip": false,
+      "target_spam_score": 0
+     },
+     "internal_links_count": 12000,
+     "external_links_count": 400,
+     "broken_backlinks": 12,
+     "broken_pages": 3,
+     "referring_domains": 186,
+     "referring_domains_nofollow": 40,
+     "referring_main_domains": 170,
+     "referring_main_domains_nofollow": 35,
+     "referring_ips": 160,
+     "referring_subnets": 140,
+     "referring_pages": 3900,
+     "referring_pages_nofollow": 700,
+     "referring_links_tld": {
+      "co.uk": 2100,
+      "com": 1800
+     },
+     "referring_links_types": {
+      "anchor": 4500,
+      "image": 310
+     }
+    }
+   ]
+  }
+ ]
+}

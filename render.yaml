@@ -1,27 +1,58 @@
-# One-click deploy on Render: New > Blueprint > pick this repo.
+# One-click deploy on Render: New > Blueprint > pick this repo. See SETUP.md.
 services:
   - type: web
     name: competitor-watch
     runtime: docker
-    plan: starter            # needs a paid plan for the always-on scheduler and the disk
+    plan: starter            # paid plan: always on (for the scheduler) and needed for a disk
     region: frankfurt
     healthCheckPath: /health
+    autoDeploy: true         # every merge to main deploys
     disk:
       name: data
-      mountPath: /data
+      mountPath: /data       # the SQLite database and its nightly backups live here
       sizeGB: 1
     envVars:
+      # --- required ---
       - key: SECRET_KEY
         generateValue: true
       - key: APP_URL
-        sync: false          # e.g. https://competitor-watch.onrender.com
+        sync: false          # e.g. https://competitor-watch.onrender.com or your own domain
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
-        sync: false          # e.g. Competitor Watch <digest@yourdomain.co.uk>
+        sync: false          # e.g. Competitor Watch <hello@yourdomain.co.uk>
+      - key: ADMIN_EMAILS
+        sync: false          # your email, to see /admin
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_FORMAT
+        value: json
+      # --- payments (Stripe) ---
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_PRICE_STARTER_MONTHLY
+        sync: false
+      - key: STRIPE_PRICE_STARTER_YEARLY
+        sync: false
+      - key: STRIPE_PRICE_GROWTH_MONTHLY
+        sync: false
+      - key: STRIPE_PRICE_GROWTH_YEARLY
+        sync: false
+      - key: STRIPE_PRICE_AGENCY_MONTHLY
+        sync: false
+      # --- data and AI ---
       - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: PAGESPEED_API_KEY
         sync: false
       - key: DATAFORSEO_LOGIN
         sync: false
       - key: DATAFORSEO_PASSWORD
+        sync: false
+      - key: DATAFORSEO_DAILY_BUDGET_USD
+        value: "5"             # API calls stop for the day at this spend
+      # --- error monitoring (optional) ---
+      - key: SENTRY_DSN
         sync: false

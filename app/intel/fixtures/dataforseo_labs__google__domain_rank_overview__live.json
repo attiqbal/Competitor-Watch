@@ -1,0 +1,60 @@
+{
+ "version": "0.1.20261120",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0.51 sec.",
+ "cost": 0.0103,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "12040000-0000-0000-0000-000000000001",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0.45 sec.",
+   "cost": 0.0103,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "dataforseo_labs",
+    "google",
+    "domain_rank_overview",
+    "live"
+   ],
+   "data": {},
+   "result": [
+    {
+     "se_type": "google",
+     "target": "{{target}}",
+     "location_code": 2826,
+     "language_code": "en",
+     "total_count": 1,
+     "items_count": 1,
+     "items": [
+      {
+       "se_type": "google",
+       "location_code": 2826,
+       "language_code": "en",
+       "metrics": {
+        "organic": {
+         "pos_1": 9,
+         "pos_2_3": 31,
+         "pos_4_10": 85,
+         "pos_11_20": 230,
+         "etv": 2300,
+         "count": 1150,
+         "estimated_paid_traffic_cost": 1380.0,
+         "is_new": 3,
+         "is_up": 40,
+         "is_down": 22,
+         "is_lost": 5
+        },
+        "paid": null
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

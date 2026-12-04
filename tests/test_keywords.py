@@ -1,4 +1,5 @@
 from app import seo
+import app.seo.dataforseo  # noqa: F401
 
 
 def test_keyword_changes_and_gaps():
@@ -20,7 +21,7 @@ def test_find_competitors_parses_dataforseo(monkeypatch):
         {"domain": "www.glowco.co.uk", "intersections": 120, "avg_position": 11.46,
          "full_domain_metrics": {"organic": {"etv": 3400, "count": 1500, "pos_1": 30, "pos_2_3": 40, "pos_4_10": 100}}},
     ]
-    monkeypatch.setattr(seo, "_post", lambda path, task: items)
+    monkeypatch.setattr(seo.dataforseo, "_post", lambda path, task: items)
     me, comps = seo.find_competitors("acme.co.uk")
     assert me["traffic"] == 1200 and me["top3"] == 30 and me["top10"] == 80
     assert [c["domain"] for c in comps] == ["glowco.co.uk"]

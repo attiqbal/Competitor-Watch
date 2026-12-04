@@ -1,0 +1,253 @@
+{
+ "version": "0.1.20261120",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0.51 sec.",
+ "cost": 0.006,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "12040000-0000-0000-0000-000000000001",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0.45 sec.",
+   "cost": 0.006,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "serp",
+    "google",
+    "organic",
+    "live",
+    "advanced"
+   ],
+   "data": {},
+   "result": [
+    {
+     "keyword": "{{keyword}}",
+     "type": "organic",
+     "se_domain": "google.co.uk",
+     "location_code": 2826,
+     "language_code": "en",
+     "check_url": "https://www.google.co.uk/search?q={{keyword}}&hl=en&gl=GB",
+     "datetime": "2026-12-04 09:00:00 +00:00",
+     "spell": null,
+     "refinement_chips": null,
+     "item_types": [
+      "ai_overview",
+      "organic"
+     ],
+     "se_results_count": 2100000,
+     "pages_count": 2,
+     "items_count": 7,
+     "items": [
+      {
+       "type": "ai_overview",
+       "rank_group": 1,
+       "rank_absolute": 1,
+       "page": 1,
+       "position": "left",
+       "xpath": "/html[1]/body[1]/div[3]",
+       "rectangle": null,
+       "asynchronous_ai_overview": true,
+       "markdown": "Popular UK choices for {{keyword}} include **Wick & Willow**, known for hand-poured soy wax, and **Ember & Oak** for wooden-wick candles. Look for 100% soy wax and cotton wicks.",
+       "items": [
+        {
+         "type": "ai_overview_element",
+         "position": "left",
+         "title": null,
+         "text": "Popular UK choices include Wick & Willow and Ember & Oak.",
+         "markdown": null,
+         "links": null,
+         "images": null,
+         "references": [
+          {
+           "type": "ai_overview_reference",
+           "position": "left",
+           "source": "Wick & Willow",
+           "domain": "wickandwillow.example",
+           "url": "https://wickandwillow.example/collections/soy-candles",
+           "title": "Hand-poured soy candles",
+           "text": "…"
+          },
+          {
+           "type": "ai_overview_reference",
+           "position": "left",
+           "source": "Which?",
+           "domain": "www.which.co.uk",
+           "url": "https://www.which.co.uk/reviews/candles/article/best-candles",
+           "title": "Best scented candles",
+           "text": "…"
+          }
+         ]
+        }
+       ],
+       "references": [
+        {
+         "type": "ai_overview_reference",
+         "position": "left",
+         "source": "Wick & Willow",
+         "domain": "wickandwillow.example",
+         "url": "https://wickandwillow.example/collections/soy-candles",
+         "title": "Hand-poured soy candles",
+         "text": "…"
+        },
+        {
+         "type": "ai_overview_reference",
+         "position": "left",
+         "source": "Which?",
+         "domain": "www.which.co.uk",
+         "url": "https://www.which.co.uk/reviews/candles/article/best-candles",
+         "title": "Best scented candles",
+         "text": "…"
+        },
+        {
+         "type": "ai_overview_reference",
+         "position": "left",
+         "source": "The Candle Review",
+         "domain": "thecandlereview.example",
+         "url": "https://thecandlereview.example/best-soy-candles-uk",
+         "title": "Best soy candles in the UK",
+         "text": "…"
+        }
+       ]
+      },
+      {
+       "se_type": "google",
+       "type": "organic",
+       "rank_group": 1,
+       "rank_absolute": 1,
+       "position": "left",
+       "domain": "wickandwillow.example",
+       "title": "Soy Candles | Wick & Willow",
+       "url": "https://wickandwillow.example/collections/soy-candles",
+       "etv": 0,
+       "is_featured_snippet": false,
+       "page": 1,
+       "description": "…",
+       "website_name": null,
+       "is_image": false,
+       "is_video": false,
+       "is_malicious": false,
+       "is_web_story": false,
+       "highlighted": [],
+       "links": null,
+       "rectangle": null
+      },
+      {
+       "se_type": "google",
+       "type": "organic",
+       "rank_group": 2,
+       "rank_absolute": 2,
+       "position": "left",
+       "domain": "www.amazon.co.uk",
+       "title": "Amazon.co.uk: Soy Candles",
+       "url": "https://www.amazon.co.uk/soy-candles/s?k=soy+candles",
+       "etv": 0,
+       "is_featured_snippet": false,
+       "page": 1,
+       "description": "…",
+       "website_name": null,
+       "is_image": false,
+       "is_video": false,
+       "is_malicious": false,
+       "is_web_story": false,
+       "highlighted": [],
+       "links": null,
+       "rectangle": null
+      },
+      {
+       "se_type": "google",
+       "type": "organic",
+       "rank_group": 3,
+       "rank_absolute": 3,
+       "position": "left",
+       "domain": "emberandoak.example",
+       "title": "Wooden Wick Soy Candles – Ember & Oak",
+       "url": "https://emberandoak.example/candles",
+       "etv": 0,
+       "is_featured_snippet": false,
+       "page": 1,
+       "description": "…",
+       "website_name": null,
+       "is_image": false,
+       "is_video": false,
+       "is_malicious": false,
+       "is_web_story": false,
+       "highlighted": [],
+       "links": null,
+       "rectangle": null
+      },
+      {
+       "se_type": "google",
+       "type": "organic",
+       "rank_group": 4,
+       "rank_absolute": 4,
+       "position": "left",
+       "domain": "www.which.co.uk",
+       "title": "Best scented candles - Which?",
+       "url": "https://www.which.co.uk/reviews/candles/article/best-candles",
+       "etv": 0,
+       "is_featured_snippet": false,
+       "page": 1,
+       "description": "…",
+       "website_name": null,
+       "is_image": false,
+       "is_video": false,
+       "is_malicious": false,
+       "is_web_story": false,
+       "highlighted": [],
+       "links": null,
+       "rectangle": null
+      },
+      {
+       "se_type": "google",
+       "type": "organic",
+       "rank_group": 5,
+       "rank_absolute": 5,
+       "position": "left",
+       "domain": "theglowhouse.example",
+       "title": "Soy Wax Candles | The Glow House",
+       "url": "https://theglowhouse.example/soy",
+       "etv": 0,
+       "is_featured_snippet": false,
+       "page": 1,
+       "description": "…",
+       "website_name": null,
+       "is_image": false,
+       "is_video": false,
+       "is_malicious": false,
+       "is_web_story": false,
+       "highlighted": [],
+       "links": null,
+       "rectangle": null
+      },
+      {
+       "se_type": "google",
+       "type": "organic",
+       "rank_group": 7,
+       "rank_absolute": 7,
+       "position": "left",
+       "domain": "candlecraftblog.example",
+       "title": "Soy vs paraffin candles",
+       "url": "https://candlecraftblog.example/soy-vs-paraffin",
+       "etv": 0,
+       "is_featured_snippet": false,
+       "page": 1,
+       "description": "…",
+       "website_name": null,
+       "is_image": false,
+       "is_video": false,
+       "is_malicious": false,
+       "is_web_story": false,
+       "highlighted": [],
+       "links": null,
+       "rectangle": null
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
