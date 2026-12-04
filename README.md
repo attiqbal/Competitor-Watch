@@ -59,6 +59,7 @@ Server-rendered pages (Jinja) with one stylesheet (`app/static/style.css`) and a
 - `/r/<token>` the report: a live progress screen while it runs, then scorecard, your rank, fixes, how to win each competitor's customers, missed searches, SEO health, AI answers and price check
 - `/sample` a made-up report (`app/demo.py`) so visitors can see what they'll get
 - `/dashboard`, `/account`, `/pricing`
+- `/fixes` "Fix it for me": one-click Shopify fixes (Growth+), ready-to-paste fixes for any site, and "done for you" requests (see `docs/auto-fix.md`)
 - `app/report_view.py` turns the report data into what the page shows; every field is optional
 
 Screenshots: `node scripts/screenshots.js http://localhost:8000 out/` (seed a demo account first with `python -m scripts.seed_demo you@example.com`).
@@ -71,6 +72,8 @@ Screenshots: `node scripts/screenshots.js http://localhost:8000 out/` (seed a de
 - `app/diff.py` – spots what changed between two checks
 - `app/intel/` – the competitor intelligence engine (see below)
 - `app/seo/` – the SEO audit engine (61 rules, Core Web Vitals, `/api/seo/...`)
+- `app/fixes/` – one-click fixes: Shopify connect and writes, AI/rule drafts, apply/undo, paste-ready fixes (`docs/auto-fix.md`)
+- `shopify-app/` – the Shopify app config and its theme app extension (Product JSON-LD app embed)
 - `app/ai.py` – Claude client used for advice and digest wording
 - `app/jobs.py` – daily check, weekly digest, scheduler, job handlers
 - `app/tasks.py` – the background job queue (retries, priorities, survives restarts)

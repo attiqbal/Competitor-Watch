@@ -53,6 +53,13 @@ services:
         sync: false
       - key: DATAFORSEO_DAILY_BUDGET_USD
         value: "5"             # API calls stop for the day at this spend
+      # --- one-click Shopify fixes (optional; see docs/auto-fix.md) ---
+      - key: SHOPIFY_API_KEY
+        sync: false
+      - key: SHOPIFY_API_SECRET
+        sync: false
+      - key: FIX_REQUESTS_EMAIL
+        sync: false
       # --- error monitoring (optional) ---
       - key: SENTRY_DSN
         sync: false

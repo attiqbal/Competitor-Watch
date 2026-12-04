@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Ready-to-paste fixes – {{ app_name }}{% endblock %}
+{% block content %}
+<div class="wrap page">
+  <div class="app-head"><div><h1>Ready-to-paste fixes</h1>
+    <p><a href="{{ result.url }}" target="_blank" rel="noopener">{{ result.url }}</a>
+      {% if result.platform_name %} · built for <b>{{ result.platform_name }}</b>{% endif %}
+      {% if result.score is not none and result.score is defined %} · SEO score {{ result.score }}{% endif %}</p></div>
+    <a class="right btn btn-ghost" href="/fixes#paste">Check another page</a></div>
+
+  {% if result.error %}
+    <div class="alert warn">{{ icon("alert", 18) }}<div>{{ result.error }}</div></div>
+  {% elif not result.fixes and not result.other_issues %}
+    <div class="alert info">{{ icon("check", 18) }}<div>Nothing on this page needs a paste-in fix. Try a product page.</div></div>
+  {% endif %}
+
+  {% for x in result.fixes %}
+  <section class="card">
+    <div class="card-head"><div><h2>{{ loop.index }}. {{ x.title }}</h2><p>{{ x.why }}</p></div><span class="right badge">{{ x.rule }}</span></div>
+    <div class="alert info">{{ icon("info", 18) }}<div><b>Where:</b> {{ x.where }}</div></div>
+    {% if x.code %}
+      <div class="paste-code"><pre><code>{{ x.code }}</code></pre>
+        <button class="btn btn-sm btn-ghost" type="button" data-copy="{{ x.code }}" data-copy-label="Copied">Copy</button></div>
+      {% if "REPLACE_" in x.code %}<p class="small muted">Change every REPLACE_… value before you paste. We left them where we couldn't read the real value from your page.</p>{% endif %}
+    {% endif %}
+    {% if x.rows %}
+      <table class="table"><thead><tr><th>Image</th><th>Suggested alt text</th><th></th></tr></thead><tbody>
+      {% for r in x.rows %}<tr><td class="small" style="max-width:320px;overflow-wrap:anywhere">{{ r.image }}</td><td>{{ r.alt }}</td>
+        <td><button class="btn btn-sm btn-ghost" type="button" data-copy="{{ r.alt }}" data-copy-label="Copied">Copy</button></td></tr>{% endfor %}
+      </tbody></table>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  {% if result.other_issues %}
+  <section class="card">
+    <div class="card-head"><div><h2>Also worth fixing</h2><p>These need a change on the site itself rather than a paste-in.</p></div></div>
+    <ul class="list-plain">{% for o in result.other_issues %}
+      <li>{{ icon("wrench", 16) }}<span class="grow"><b>{{ o.title }}</b><br><span class="small">{{ o.fix }}{% if o.platform_fix %} {{ o.platform_fix }}{% endif %}</span></span><span class="badge">{{ o.rule }}</span></li>
+    {% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  <section class="card">
+    <div class="card-head"><div><h2>Rather we did it?</h2><p>Send us the job and we'll reply with a fixed price.</p></div><a class="right btn" href="/fixes#request">{{ icon("users", 16) }} Done for you</a></div>
+  </section>
+</div>
+{% endblock %}

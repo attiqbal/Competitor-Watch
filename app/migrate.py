@@ -96,10 +96,75 @@ def _m3_report_owner_ip(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_ip_created ON reports (client_ip, created_at)")
 
 
+def _m4_fixes(conn: sqlite3.Connection) -> None:
+    """One-click fixes (app/fixes/): connected Shopify stores, fix drafts with before/after, and
+    "done for you" requests."""
+    _script(conn,
+        """
+        CREATE TABLE IF NOT EXISTS shop_connections (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            shop TEXT NOT NULL,                      -- example.myshopify.com
+            access_token TEXT NOT NULL,              -- encrypted (app/fixes/secrets.py)
+            access_expires_at TEXT,                  -- expiring offline token: about an hour
+            refresh_token TEXT,                      -- encrypted; about 90 days
+            refresh_expires_at TEXT,
+            scopes TEXT NOT NULL DEFAULT '',
+            shop_name TEXT,
+            primary_url TEXT,
+            currency TEXT,
+            store_facts TEXT NOT NULL DEFAULT '',    -- owner's own words: delivery, returns... used in drafts
+            installed_at TEXT NOT NULL,
+            last_scan_at TEXT,
+            scan_status TEXT,                        -- queued | running | done | failed
+            scan_error TEXT,
+            schema_checked TEXT,                     -- yes | no | unknown: Product data seen on a live product page
+            UNIQUE (shop)
+        );
+        CREATE INDEX IF NOT EXISTS idx_shop_connections_user ON shop_connections (user_id);
+        CREATE TABLE IF NOT EXISTS fixes (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            shop TEXT NOT NULL,
+            kind TEXT NOT NULL,                      -- product_seo | collection_seo | collection_intro | image_alt | home_seo | product_schema
+            target_id TEXT NOT NULL,                 -- Shopify GID the fix writes to
+            target_label TEXT NOT NULL,              -- "Product: HEAD Evo Extreme"
+            target_url TEXT,
+            reason TEXT NOT NULL,                    -- why we suggest it, in plain words
+            rule TEXT,                               -- matching audit rule id (CNT-02...)
+            before TEXT NOT NULL,                    -- JSON of the live values when drafted
+            after TEXT NOT NULL,                     -- JSON of the values we would write
+            drafted_by TEXT NOT NULL DEFAULT 'rules',-- ai | rules | owner
+            status TEXT NOT NULL DEFAULT 'draft',    -- draft | approved | applying | applied | failed | reverted | dismissed | stale
+            error TEXT,
+            created_at TEXT NOT NULL,
+            approved_at TEXT,
+            applied_at TEXT,
+            reverted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_fixes_user_status ON fixes (user_id, status);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_fixes_open ON fixes (shop, kind, target_id)
+            WHERE status IN ('draft', 'approved', 'applying');
+        CREATE TABLE IF NOT EXISTS fix_requests (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            email TEXT NOT NULL,
+            site_url TEXT NOT NULL,
+            platform TEXT,
+            details TEXT NOT NULL,
+            budget TEXT,
+            status TEXT NOT NULL DEFAULT 'new',      -- new | quoted | in_progress | done | declined
+            created_at TEXT NOT NULL
+        );
+        """
+    )
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _m1_accounts_and_billing,
     _m2_jobs,
     _m3_report_owner_ip,
+    _m4_fixes,
 ]
 
 

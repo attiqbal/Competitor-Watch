@@ -20,6 +20,7 @@
         {% set here = request.url.path if request else "" %}
         {% if user %}
           <a href="/dashboard" class="{{ 'active' if here.startswith('/dashboard') }}">Dashboard</a>
+          <a href="/fixes" class="{{ 'active' if here.startswith('/fixes') }}">Fixes</a>
           <a href="/account" class="{{ 'active' if here.startswith('/account') }}">Account</a>
           {% if is_admin %}<a href="/admin" class="{{ 'active' if here.startswith('/admin') }}">Admin</a>{% endif %}
           <a href="/pricing" class="{{ 'active' if here.startswith('/pricing') }}">Plans</a>

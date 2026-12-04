@@ -1,0 +1,26 @@
+# Shopify app config for Competitor Watch one-click fixes. See docs/auto-fix.md for setup.
+# client_id is filled in by `shopify app config link` (or paste it from the Dev Dashboard).
+client_id = "REPLACE_WITH_CLIENT_ID"
+name = "Competitor Watch SEO Fixes"
+# Where Shopify sends the owner after installing: our page that starts OAuth (?shop=... is added by Shopify).
+application_url = "https://REPLACE_WITH_APP_DOMAIN/shopify/install"
+embedded = false
+
+[access_scopes]
+# Products, collections and media alt text. No orders, customers, prices or themes.
+scopes = "read_products,write_products,write_files"
+
+[auth]
+redirect_urls = ["https://REPLACE_WITH_APP_DOMAIN/shopify/callback"]
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  topics = ["app/uninstalled"]
+  uri = "https://REPLACE_WITH_APP_DOMAIN/shopify/webhooks/app-uninstalled"
+
+  # Shopify's required privacy webhooks. We hold no data about a store's customers.
+  [[webhooks.subscriptions]]
+  compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+  uri = "https://REPLACE_WITH_APP_DOMAIN/shopify/webhooks/compliance"

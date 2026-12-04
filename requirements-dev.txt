@@ -1,3 +1,4 @@
 -r requirements.txt
 pytest==9.2.0
 ruff==0.17.6
+python-liquid==3.0.0  # renders the Shopify theme app extension in tests

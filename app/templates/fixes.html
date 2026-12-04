@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Fixes – {{ app_name }}{% endblock %}
+{% block head %}{% if busy %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block content %}
+{% set field_names = {"title": "Search title", "description": "Meta description", "alt": "Alt text", "description_html": "Intro text", "enabled": "Product data"} %}
+{% macro show(v, key) -%}
+  {%- if key == "description_html" -%}{{ (v or "")|striptags or "(none)" }}
+  {%- elif v is sameas true -%}On{%- elif v is sameas false -%}Off
+  {%- else -%}{{ v if v else "(not set)" }}{%- endif -%}
+{%- endmacro %}
+<div class="wrap page">
+  <div class="app-head"><div><h1>Fix it for me</h1>
+    <p>We draft each fix from your own store data. You check it, edit it if you like, and approve it. Nothing changes in your store until you do, and every change can be undone.</p></div></div>
+
+  {# ---------- Shopify connection ---------- #}
+  <section class="card" id="connect">
+    <div class="card-head"><div><h2>{{ icon("zap", 20) }} One-click fixes for Shopify</h2>
+      <p>Search titles, meta descriptions, image alt text, collection intros and Product data for Google, applied for you.</p></div>
+      {% if conn %}<span class="right badge good">{{ icon("check", 12) }} Connected</span>{% endif %}</div>
+
+    {% if not can_auto %}
+      <div class="alert info">{{ icon("sparkles", 18) }}<div>One-click fixes come with the <b>Growth</b> plan (£49/month, 14-day free trial) and Agency.
+        Ready-to-paste fixes below are free on every plan.</div></div>
+      <a class="btn" href="/pricing">{{ icon("sparkles", 16) }} See plans</a>
+    {% elif not shopify_on %}
+      <div class="alert warn">{{ icon("alert", 18) }}<div>Shopify connect isn't switched on for this server yet (the Shopify app keys aren't set). Ready-to-paste fixes below still work.</div></div>
+    {% elif not conn %}
+      <form method="post" action="/fixes/connect" class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <label style="flex:1;min-width:240px"><span class="small muted">Your store's Shopify address</span>
+          <input name="shop" placeholder="my-store.myshopify.com" value="{{ pending_shop }}" required autocomplete="off"></label>
+        <button class="btn" type="submit">{{ icon("link", 16) }} Connect Shopify</button>
+      </form>
+      <p class="small muted" style="margin-top:10px">Shopify will ask you to allow access to products, collections and files. We never touch orders, customers, prices or stock,
+        and we don't edit your theme's code.</p>
+    {% else %}
+      <ul class="list-plain">
+        <li>{{ icon("package", 16) }}<span class="grow">{{ conn.shop_name or conn.shop }} <span class="muted small">{{ conn.shop }}</span></span>
+          <b>{% if conn.last_scan_at %}Scanned {{ conn.last_scan_at[:16]|replace("T", " ") }} UTC{% else %}Not scanned yet{% endif %}</b></li>
+      </ul>
+      {% if conn.scan_status in ("queued", "running") %}
+        <div class="alert info">{{ icon("refresh", 18) }}<div>Reading your store and drafting fixes. This page refreshes by itself.</div></div>
+      {% elif conn.scan_status == "failed" %}
+        <div class="alert warn">{{ icon("alert", 18) }}<div>The last scan didn't finish: {{ conn.scan_error }}</div></div>
+      {% endif %}
+      <div class="row" style="gap:10px;margin-top:12px;flex-wrap:wrap">
+        <form method="post" action="/fixes/scan" data-loading><button class="btn btn-ghost" type="submit">{{ icon("refresh", 16) }} Scan for new fixes</button></form>
+        <form method="post" action="/fixes/disconnect" data-confirm="Disconnect {{ conn.shop }}? Changes already applied stay in your store."><button class="btn btn-ghost" type="submit">Disconnect</button></form>
+      </div>
+      <details id="facts" style="margin-top:14px" {% if not conn.store_facts %}open{% endif %}>
+        <summary><b>Your store facts</b> <span class="muted small">(optional, makes drafts better)</span></summary>
+        <form method="post" action="/fixes/facts" style="display:grid;gap:8px;margin-top:8px">
+          <p class="small muted" style="margin:0">Delivery, returns and anything else that's true for every order. Drafts only mention delivery, returns or offers if you write them here.</p>
+          <textarea name="facts" maxlength="600" placeholder="UK delivery in 1-3 working days for £2.95, free over £50. 14-day returns.">{{ conn.store_facts }}</textarea>
+          <div><button class="btn btn-sm" type="submit">Save facts</button></div>
+        </form>
+      </details>
+    {% endif %}
+  </section>
+
+  {# ---------- drafts ---------- #}
+  {% if groups %}
+  <section class="card" id="drafts">
+    <div class="card-head"><div><h2>Fixes to review</h2>
+      <p>Tick the ones you're happy with, then apply. <span class="badge">{{ icon("sparkles", 12) }} AI draft</span> means Claude wrote it from your data; check it reads right.</p></div></div>
+    {% for kind, label, items in groups %}
+    <div class="fix-group">
+      <h3>{{ label }} <span class="badge">{{ items|length }}</span>
+        {% if kind != "product_schema" %}<label class="small muted" style="margin-left:auto;font-weight:400"><input type="checkbox" data-check-all="{{ kind }}"> Select all</label>{% endif %}</h3>
+      {% for f in items %}
+      <div class="fix-row" id="fix-{{ f.id }}">
+        <div class="top">
+          {% if kind != "product_schema" %}<input type="checkbox" name="ids" value="{{ f.id }}" form="bulk-form" data-group="{{ kind }}" aria-label="Select {{ f.target_label }}" {% if f.status == "approved" %}checked{% endif %}>{% endif %}
+          {% if f.after._image %}<img class="thumb" src="{{ f.after._image }}{{ '&' if '?' in f.after._image else '?' }}width=120" alt="" loading="lazy">{% endif %}
+          <div style="flex:1;min-width:0">
+            <div class="label">{% if f.target_url %}<a href="{{ f.target_url }}" target="_blank" rel="noopener">{{ f.target_label }}</a>{% else %}{{ f.target_label }}{% endif %}
+              {% if f.drafted_by == "ai" %}<span class="badge">{{ icon("sparkles", 12) }} AI draft</span>{% elif f.drafted_by == "owner" %}<span class="badge brand">Edited by you</span>{% endif %}
+              {% if f.status == "approved" %}<span class="badge good">Approved</span>{% elif f.status == "applying" %}<span class="badge warn">Applying…</span>{% endif %}</div>
+            <p class="why">{{ f.reason }}</p>
+            {% if f.error %}<p class="why" style="color:var(--warn-ink)">{{ f.error }}</p>{% endif %}
+          </div>
+        </div>
+        {% if kind == "product_schema" %}
+          <div class="ba"><div class="before"><h4>Now</h4>No Product data from us</div>
+            <div class="after"><h4>After</h4>Every product page tells Google its name, price, currency, stock, brand, images and (if you use Shopify's review fields) ratings. Turn it off any time in the theme editor.</div></div>
+          <div class="row" style="gap:10px;margin-top:10px;flex-wrap:wrap">
+            <a class="btn btn-sm" href="/fixes/{{ f.id }}/switch-on" target="_blank" rel="noopener">{{ icon("zap", 14) }} Switch it on in Shopify</a>
+            <form method="post" action="/fixes/{{ f.id }}/switched-on"><button class="btn btn-sm btn-ghost" type="submit">I've pressed Save</button></form>
+          </div>
+          <p class="small muted" style="margin:8px 0 0">Opens your theme editor with "Product data for Google" switched on. Press Save there. No theme code is edited.</p>
+        {% else %}
+          <div class="ba">
+            <div class="before"><h4>Now</h4>{% for k in f.fields %}<div class="field">{% if f.fields|length > 1 %}<b>{{ field_names[k] }}:</b> {% endif %}{{ show(f.before[k], k) }}</div>{% endfor %}</div>
+            <div class="after"><h4>After</h4>{% for k in f.fields %}<div class="field">{% if f.fields|length > 1 %}<b>{{ field_names[k] }}:</b> {% endif %}{{ show(f.after[k], k) }}
+              {% if k != "description_html" %}<span class="len">({{ (f.after[k] or "")|length }} chars)</span>{% endif %}</div>{% endfor %}</div>
+          </div>
+          <details class="edit"><summary>Edit this draft</summary>
+            <form method="post" action="/fixes/{{ f.id }}/edit">
+              {% for k in f.fields %}
+                <label class="small">{{ field_names[k] }}
+                {% if k in ("description", "description_html") %}<textarea name="{{ k }}" rows="{{ 5 if k == 'description_html' else 3 }}">{{ f.after[k] }}</textarea>
+                {% else %}<input name="{{ k }}" value="{{ f.after[k] }}" maxlength="{{ 255 }}">{% endif %}</label>
+              {% endfor %}
+              <div><button class="btn btn-sm" type="submit">Save draft</button></div>
+            </form>
+          </details>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+    <form id="bulk-form" method="post" action="/fixes/bulk" class="fix-bar">
+      <button class="btn" name="action" value="apply" type="submit">{{ icon("check", 16) }} Apply ticked fixes</button>
+      <button class="btn btn-ghost" name="action" value="approve" type="submit">Approve for later</button>
+      <button class="btn btn-ghost" name="action" value="dismiss" type="submit">Dismiss ticked</button>
+      <span class="small muted">Applied fixes can be undone below.</span>
+    </form>
+  </section>
+  {% elif conn and conn.scan_status == "done" %}
+  <section class="card"><div class="alert info" style="margin:0">{{ icon("check", 18) }}<div>No new fixes found in your store. Scan again after you add products or collections.</div></div></section>
+  {% endif %}
+
+  {% if problems %}
+  <section class="card" id="problems">
+    <div class="card-head"><div><h2>Not applied</h2><p>These were left alone, so nothing was overwritten.</p></div></div>
+    <ul class="list-plain">{% for f in problems %}
+      <li>{{ icon("alert", 16) }}<span class="grow">{{ f.target_label }} <span class="muted small">{{ f.error }}</span></span><span class="badge warn">{{ f.status|capitalize }}</span></li>
+    {% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  {% if done %}
+  <section class="card" id="applied">
+    <div class="card-head"><div><h2>Applied</h2><p>Live in your store. Undo puts the old value back, unless it was edited in Shopify since.</p></div></div>
+    <ul class="list-plain">{% for f in done %}
+      <li>{{ icon("check", 16) }}<span class="grow"><b>{{ f.target_label }}</b> <span class="muted small">{{ {"home_seo":"home listing","product_seo":"search listing","collection_seo":"search listing","collection_intro":"intro text","image_alt":"alt text","product_schema":"Product data"}[f.kind] }} · {{ (f.applied_at or "")[:10] }}</span>
+        {% if f.error %}<br><span class="small" style="color:var(--warn-ink)">{{ f.error }}</span>{% endif %}</span>
+        <form method="post" action="/fixes/{{ f.id }}/undo"><button class="btn btn-sm btn-ghost" type="submit">Undo</button></form></li>
+    {% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  {# ---------- paste-ready ---------- #}
+  <section class="card" id="paste">
+    <div class="card-head"><div><h2>{{ icon("file", 20) }} Ready-to-paste fixes</h2>
+      <p>For any site: WordPress, Wix, Squarespace, Webflow or your own code. We read a page and give you the exact text and code, with where to paste it.</p></div></div>
+    <form method="get" action="/fixes/paste" class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap" data-loading>
+      <label style="flex:1;min-width:240px"><span class="small muted">Page to fix (home page or a product page)</span>
+        <input name="url" value="{{ paste_url }}" placeholder="https://yoursite.co.uk/products/..." required></label>
+      <button class="btn" type="submit" data-loading-text="Reading the page">{{ icon("wrench", 16) }} Get fixes</button>
+    </form>
+  </section>
+
+  {# ---------- done for you ---------- #}
+  <section class="card" id="request">
+    <div class="card-head"><div><h2>{{ icon("users", 20) }} Done for you</h2>
+      <p>Bigger jobs, like rewriting product descriptions, buying guides, site speed or a migration? Tell us and we'll reply with a fixed price. Nothing is charged until you agree.</p></div></div>
+    <form method="post" action="/fixes/request" style="display:grid;gap:10px">
+      <div class="grid-2" style="gap:10px">
+        <label><span class="small muted">Your site</span><input name="site_url" value="{{ user.store_url or '' }}" required></label>
+        <label><span class="small muted">Platform</span><select name="platform">{% for p in ["Shopify", "WordPress / WooCommerce", "Wix", "Squarespace", "Webflow", "Other"] %}<option>{{ p }}</option>{% endfor %}</select></label>
+      </div>
+      <label><span class="small muted">What would you like done?</span><textarea name="details" rows="4" required maxlength="4000" placeholder="e.g. Rewrite descriptions for my 40 best-selling products, and fix the slow home page."></textarea></label>
+      <label><span class="small muted">Budget (optional)</span><select name="budget"><option value="">Not sure</option><option>Under £150</option><option>£150-£500</option><option>£500-£1,500</option><option>Over £1,500</option></select></label>
+      <div><button class="btn" type="submit">{{ icon("mail", 16) }} Send request</button></div>
+    </form>
+    {% if requests %}<ul class="list-plain" style="margin-top:12px">{% for r in requests %}
+      <li>{{ icon("clock", 16) }}<span class="grow">{{ r.site_url }} <span class="muted small">{{ r.created_at[:10] }}</span></span><span class="badge">{{ r.status|replace("_", " ")|capitalize }}</span></li>{% endfor %}</ul>{% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -33,6 +33,7 @@ class Plan:
     digest: str                      # "monthly" | "weekly"
     daily_checks: bool               # False = checked once a week before the digest
     sites: int = 1                   # client sites (Agency)
+    auto_fix: bool = False           # connect a Shopify store and apply fixes in one click
     features: tuple[str, ...] = field(default_factory=tuple)
 
     @property
@@ -64,15 +65,16 @@ PLANS: dict[str, Plan] = {
             key="growth", name="Growth", monthly_gbp=49, yearly_gbp=490,
             blurb="For shops in a busy category.",
             competitors=10, pages_per_competitor=60, reports_per_month=60,
-            keyword_tracking=250, digest="weekly", daily_checks=True,
-            features=("10 competitors", "Checked every day", "Weekly digest", "250 tracked keywords each", "Keyword-gap report", "60 store reports a month"),
+            keyword_tracking=250, digest="weekly", daily_checks=True, auto_fix=True,
+            features=("10 competitors", "Checked every day", "Weekly digest", "250 tracked keywords each", "Keyword-gap report",
+                      "One-click SEO fixes for Shopify", "60 store reports a month"),
         ),
         Plan(
             key="agency", name="Agency", monthly_gbp=129, yearly_gbp=None,
             blurb="For freelancers and agencies.",
             competitors=30, pages_per_competitor=70, reports_per_month=200,
-            keyword_tracking=750, digest="weekly", daily_checks=True, sites=5,
-            features=("30 competitors", "5 client sites", "Checked every day", "750 tracked keywords each", "200 store reports a month"),
+            keyword_tracking=750, digest="weekly", daily_checks=True, sites=5, auto_fix=True,
+            features=("30 competitors", "5 client sites", "One-click SEO fixes for Shopify", "Checked every day", "750 tracked keywords each", "200 store reports a month"),
         ),
     ]
 }

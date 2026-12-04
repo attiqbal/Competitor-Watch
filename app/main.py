@@ -17,6 +17,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app import account, admin, billing, config, crawler, db, demo, emailer, jobs, observability, plans, report_view, security, seo, tasks
 from app.seo import api as seo_api
+from app.fixes import routes as fixes_routes
 from app.web import current_user, flash, message, render, require_user, templates
 
 observability.setup()
@@ -57,6 +58,7 @@ app.include_router(billing.router)
 app.include_router(account.router)
 app.include_router(admin.router)
 app.include_router(seo_api.router)
+app.include_router(fixes_routes.router)
 
 
 # ---------- the main flow ----------

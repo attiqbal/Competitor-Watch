@@ -26,7 +26,7 @@
   // Copy link buttons
   $$("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
     const text = b.dataset.copy || location.href;
-    try { await navigator.clipboard.writeText(text); toast("Link copied"); } catch { prompt("Copy this link", text); }
+    try { await navigator.clipboard.writeText(text); toast(b.dataset.copyLabel || "Link copied"); } catch { prompt("Copy this", text); }
   }));
   $$("[data-print]").forEach((b) => b.addEventListener("click", () => window.print()));
 
@@ -123,6 +123,11 @@
     $$("[data-monthly]").forEach((el) => { el.textContent = yearly ? el.dataset.yearly : el.dataset.monthly; });
     $$("[data-per]").forEach((el) => { el.textContent = yearly ? el.dataset.perYear : el.dataset.per; });
     $$("input[data-interval]").forEach((i) => { i.value = yearly && !i.hasAttribute("data-no-yearly") ? "year" : "month"; });
+  }));
+
+  // Fixes page: "select all" for a group of fixes
+  $$("[data-check-all]").forEach((box) => box.addEventListener("change", () => {
+    $$(`input[data-group="${box.dataset.checkAll}"]`).forEach((c) => { c.checked = box.checked; });
   }));
 
   // Confirm dangerous actions without a browser dialog where we can
