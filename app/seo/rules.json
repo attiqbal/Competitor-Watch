@@ -1,0 +1,446 @@
+{
+ "rule_version": "2026.12.2",
+ "rules": [
+  {
+   "id": "AIR-01",
+   "category": "AI readiness",
+   "severity": "critical/info",
+   "check": "ai bots",
+   "needs": "robots.txt"
+  },
+  {
+   "id": "AIR-02",
+   "category": "AI readiness",
+   "severity": "warning",
+   "check": "facts in html",
+   "needs": "page html"
+  },
+  {
+   "id": "AIR-03",
+   "category": "AI readiness",
+   "severity": "tip",
+   "check": "faq",
+   "needs": "page html"
+  },
+  {
+   "id": "AIR-04",
+   "category": "AI readiness",
+   "severity": "tip",
+   "check": "llms",
+   "needs": "fetch"
+  },
+  {
+   "id": "AIR-05",
+   "category": "AI readiness",
+   "severity": "tip",
+   "check": "org sameas",
+   "needs": "page html"
+  },
+  {
+   "id": "AIR-06",
+   "category": "AI readiness",
+   "severity": "tip",
+   "check": "buying guides",
+   "needs": "owner input"
+  },
+  {
+   "id": "AIR-07",
+   "category": "AI readiness",
+   "severity": "tip",
+   "check": "merchant center",
+   "needs": "owner input"
+  },
+  {
+   "id": "AIR-09",
+   "category": "AI readiness",
+   "severity": "warning",
+   "check": "nosnippet",
+   "needs": "page html"
+  },
+  {
+   "id": "CNT-01",
+   "category": "Content",
+   "severity": "critical",
+   "check": "title missing",
+   "needs": "page html"
+  },
+  {
+   "id": "CNT-02",
+   "category": "Content",
+   "severity": "warning",
+   "check": "title length",
+   "needs": "page html"
+  },
+  {
+   "id": "CNT-03",
+   "category": "Content",
+   "severity": "warning",
+   "check": "duplicate titles/descriptions across pages",
+   "needs": "several pages"
+  },
+  {
+   "id": "CNT-04",
+   "category": "Content",
+   "severity": "tip",
+   "check": "title has name",
+   "needs": "page html"
+  },
+  {
+   "id": "CNT-05",
+   "category": "Content",
+   "severity": "warning",
+   "check": "desc missing",
+   "needs": "page html"
+  },
+  {
+   "id": "CNT-06",
+   "category": "Content",
+   "severity": "tip",
+   "check": "desc length",
+   "needs": "page html"
+  },
+  {
+   "id": "CNT-07",
+   "category": "Content",
+   "severity": "warning",
+   "check": "h1",
+   "needs": "page html"
+  },
+  {
+   "id": "CNT-08",
+   "category": "Content",
+   "severity": "tip",
+   "check": "heading skip",
+   "needs": "page html"
+  },
+  {
+   "id": "CNT-09",
+   "category": "Content",
+   "severity": "warning",
+   "check": "thin",
+   "needs": "page html"
+  },
+  {
+   "id": "CNT-10",
+   "category": "Content",
+   "severity": "warning",
+   "check": "copied description",
+   "needs": "competitor pages"
+  },
+  {
+   "id": "CNT-11",
+   "category": "Content",
+   "severity": "tip",
+   "check": "lang",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-01",
+   "category": "Ecommerce",
+   "severity": "critical",
+   "check": "no product schema",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-02",
+   "category": "Ecommerce",
+   "severity": "critical",
+   "check": "offers incomplete",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-03",
+   "category": "Ecommerce",
+   "severity": "critical",
+   "check": "price mismatch",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-04",
+   "category": "Ecommerce",
+   "severity": "warning",
+   "check": "product fields",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-05",
+   "category": "Ecommerce",
+   "severity": "warning",
+   "check": "no rating",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-06",
+   "category": "Ecommerce",
+   "severity": "warning",
+   "check": "merchant fields",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-07",
+   "category": "Ecommerce",
+   "severity": "warning",
+   "check": "oos",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-08",
+   "category": "Ecommerce",
+   "severity": "tip",
+   "check": "variants",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-09",
+   "category": "Ecommerce",
+   "severity": "tip",
+   "check": "site schema",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-10",
+   "category": "Ecommerce",
+   "severity": "warning",
+   "check": "json ld errors",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-11",
+   "category": "Ecommerce",
+   "severity": "tip",
+   "check": "buying details",
+   "needs": "page html"
+  },
+  {
+   "id": "ECO-12",
+   "category": "Ecommerce",
+   "severity": "tip",
+   "check": "sale price",
+   "needs": "page html"
+  },
+  {
+   "id": "IDX-01",
+   "category": "Indexability",
+   "severity": "critical",
+   "check": "noindex",
+   "needs": "page html"
+  },
+  {
+   "id": "IDX-02",
+   "category": "Indexability",
+   "severity": "critical",
+   "check": "robots blocks",
+   "needs": "robots.txt"
+  },
+  {
+   "id": "IDX-03",
+   "category": "Indexability",
+   "severity": "critical",
+   "check": "bad status",
+   "needs": "page html"
+  },
+  {
+   "id": "IDX-04",
+   "category": "Indexability",
+   "severity": "warning",
+   "check": "canonical missing",
+   "needs": "page html"
+  },
+  {
+   "id": "IDX-05",
+   "category": "Indexability",
+   "severity": "warning/critical",
+   "check": "canonical elsewhere",
+   "needs": "page html"
+  },
+  {
+   "id": "IDX-06",
+   "category": "Indexability",
+   "severity": "warning",
+   "check": "canonical multiple",
+   "needs": "page html"
+  },
+  {
+   "id": "IDX-07",
+   "category": "Indexability",
+   "severity": "warning",
+   "check": "redirects",
+   "needs": "fetch"
+  },
+  {
+   "id": "IDX-08",
+   "category": "Indexability",
+   "severity": "tip",
+   "check": "not in sitemap",
+   "needs": "sitemap"
+  },
+  {
+   "id": "IDX-09",
+   "category": "Indexability",
+   "severity": "warning",
+   "check": "hreflang",
+   "needs": "page html"
+  },
+  {
+   "id": "IDX-10",
+   "category": "Indexability",
+   "severity": "warning",
+   "check": "mixed",
+   "needs": "page html"
+  },
+  {
+   "id": "IDX-11",
+   "category": "Indexability",
+   "severity": "warning",
+   "check": "shopify collection product",
+   "needs": "page html"
+  },
+  {
+   "id": "IDX-12",
+   "category": "Indexability",
+   "severity": "tip",
+   "check": "filtered indexable",
+   "needs": "page html"
+  },
+  {
+   "id": "IMG-01",
+   "category": "Images",
+   "severity": "warning",
+   "check": "alt missing",
+   "needs": "page html"
+  },
+  {
+   "id": "IMG-02",
+   "category": "Images",
+   "severity": "warning",
+   "check": "main image alt",
+   "needs": "page html"
+  },
+  {
+   "id": "IMG-03",
+   "category": "Images",
+   "severity": "tip",
+   "check": "heavy images",
+   "needs": "pagespeed"
+  },
+  {
+   "id": "IMG-04",
+   "category": "Images",
+   "severity": "tip",
+   "check": "no dimensions",
+   "needs": "page html"
+  },
+  {
+   "id": "IMG-05",
+   "category": "Images",
+   "severity": "warning",
+   "check": "lazy hero",
+   "needs": "page html"
+  },
+  {
+   "id": "LNK-01",
+   "category": "Links",
+   "severity": "warning",
+   "check": "broken links",
+   "needs": "fetch"
+  },
+  {
+   "id": "LNK-02",
+   "category": "Links",
+   "severity": "tip",
+   "check": "few links",
+   "needs": "page html"
+  },
+  {
+   "id": "LNK-03",
+   "category": "Links",
+   "severity": "tip",
+   "check": "vague anchors",
+   "needs": "page html"
+  },
+  {
+   "id": "LNK-04",
+   "category": "Links",
+   "severity": "tip",
+   "check": "redirected links",
+   "needs": "fetch"
+  },
+  {
+   "id": "LNK-05",
+   "category": "Links",
+   "severity": "tip",
+   "check": "noopener",
+   "needs": "page html"
+  },
+  {
+   "id": "SOC-01",
+   "category": "Social",
+   "severity": "warning",
+   "check": "og",
+   "needs": "page html"
+  },
+  {
+   "id": "SOC-02",
+   "category": "Social",
+   "severity": "tip",
+   "check": "og size",
+   "needs": "page html"
+  },
+  {
+   "id": "SOC-03",
+   "category": "Social",
+   "severity": "tip",
+   "check": "twitter",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-01",
+   "category": "Technical",
+   "severity": "critical",
+   "check": "viewport",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-02",
+   "category": "Technical",
+   "severity": "warning",
+   "check": "vitals poor",
+   "needs": "pagespeed"
+  },
+  {
+   "id": "TEC-03",
+   "category": "Technical",
+   "severity": "tip",
+   "check": "vitals meh",
+   "needs": "pagespeed"
+  },
+  {
+   "id": "TEC-04",
+   "category": "Technical",
+   "severity": "tip",
+   "check": "heavy",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-05",
+   "category": "Technical",
+   "severity": "warning",
+   "check": "js only",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-06",
+   "category": "Technical",
+   "severity": "tip",
+   "check": "favicon",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-07",
+   "category": "Technical",
+   "severity": "critical",
+   "check": "not https",
+   "needs": "page html"
+  }
+ ]
+}

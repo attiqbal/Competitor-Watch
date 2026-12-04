@@ -16,6 +16,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import account, admin, billing, config, crawler, db, emailer, jobs, observability, plans, security, seo, tasks
+from app.seo import api as seo_api
 from app.web import current_user, message, render, require_user, templates
 
 observability.setup()
@@ -55,6 +56,7 @@ app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 app.include_router(billing.router)
 app.include_router(account.router)
 app.include_router(admin.router)
+app.include_router(seo_api.router)
 
 
 # ---------- the main flow ----------

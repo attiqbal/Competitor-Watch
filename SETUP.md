@@ -98,6 +98,12 @@ All limits live in `app/plans.py`. To give someone a paid plan for free, set
 2. In Render set `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`.
 3. To test for free first, also set `DATAFORSEO_SANDBOX=1` (returns dummy data). Remove it to go live.
 
+## Step 5b: Page speed (Google PageSpeed Insights)
+
+The SEO audit measures Core Web Vitals through Google's free PageSpeed Insights API. The shared
+no-key quota is usually used up, so create a key: Google Cloud console > APIs & Services > enable
+"PageSpeed Insights API" > Credentials > Create API key. Set it as `PAGESPEED_API_KEY`.
+
 ## Step 6: Error alerts (Sentry, optional)
 
 1. Create a Sentry project (platform: Python / FastAPI).

@@ -299,3 +299,22 @@ def test_production_refuses_weak_secret(monkeypatch):
     monkeypatch.setattr(config, "SECRET_KEY", "short")
     with pytest.raises(RuntimeError, match="SECRET_KEY"):
         config.check_production_settings()
+
+
+# ---------- SEO audit API protections ----------
+
+def test_seo_api_blocks_private_addresses_and_needs_login_for_site(client):
+    assert not security.is_public_host("127.0.0.1") and not security.is_public_host("localhost")
+    assert not security.is_public_host("10.1.2.3") and not security.is_public_host("metadata.internal")
+    r = client.post("/api/seo/audit", json={"url": "http://127.0.0.1:9/"})
+    assert r.status_code == 400
+    r = client.post("/api/seo/audit-site", json={"url": "https://example.com"})
+    assert r.status_code == 401
+
+
+def test_seo_html_audit_is_rate_limited(client, monkeypatch):
+    monkeypatch.setitem(security.LIMITS, "seo_html_ip", (2, 3600))
+    body = {"url": "https://shop.example/p", "html": "<html><head><title>x</title></head><body></body></html>"}
+    assert client.post("/api/seo/audit", json=body).status_code == 200
+    assert client.post("/api/seo/audit", json=body).status_code == 200
+    assert client.post("/api/seo/audit", json=body).status_code == 429

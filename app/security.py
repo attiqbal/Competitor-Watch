@@ -89,8 +89,31 @@ LIMITS = {
     "login_email": (int(config.env("RATE_LOGIN_PER_EMAIL_HOUR", "5")), 3600),
     "analyse_ip": (int(config.env("RATE_ANALYSE_PER_IP_HOUR", "10")), 3600),
     "action_user": (int(config.env("RATE_ACTIONS_PER_USER_MINUTE", "30")), 60),
+    "seo_audit_ip": (int(config.env("RATE_SEO_AUDIT_PER_IP_HOUR", "60")), 3600),
+    "seo_html_ip": (int(config.env("RATE_SEO_HTML_PER_IP_HOUR", "600")), 3600),
+    "seo_site_user": (int(config.env("RATE_SEO_SITE_PER_USER_HOUR", "10")), 3600),
     "global_ip": (int(config.env("RATE_REQUESTS_PER_IP_MINUTE", "300")), 60),
 }
+
+
+def is_public_host(host: str) -> bool:
+    """True if every address the host name resolves to is on the public internet.
+    Stops server-side fetches being pointed at our own machine or private networks."""
+    import ipaddress
+    import socket
+
+    host = (host or "").strip("[]").lower()
+    if not host or host == "localhost" or host.endswith((".internal", ".local", ".localhost")):
+        return False
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except (socket.gaierror, UnicodeError):
+        return False
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if not ip.is_global:
+            return False
+    return bool(infos)
 
 
 def allow(bucket: str, key: str) -> bool:
