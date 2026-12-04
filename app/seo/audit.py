@@ -526,7 +526,7 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
                             results[i].update(_result(results[i]["_facts"]))
                         except Exception:  # noqa: BLE001
                             pass
-        elif refused:
+        elif refused and not fetch.cooling_down(site.base):  # a store that keeps refusing isn't asked again
             time.sleep(min(MAX_RETRY_LATER, max(RETRY_LATER, site.retry_after)) if RETRY_LATER else 0)
             site.throttled = False
             for i in refused:

@@ -48,7 +48,8 @@ MAX_DELAY = 20.0           # slowest pace per host, seconds between requests
 BACKOFF_MIN = 3.0          # gap after the first 429/503
 MAX_RETRY_AFTER = 120.0    # longest Retry-After we wait for
 COOLDOWN_AFTER = 3         # this many refusals in a row: treat the host as refusing for a while
-COOLDOWN_SECONDS = 90.0
+COOLDOWN_SECONDS = 300.0   # how long we leave a refusing host alone
+MAX_INLINE_WAIT = 15.0     # a longer Retry-After isn't waited out page by page: the caller moves on
 CACHE_TTL = 600.0
 CACHE_MAX = 400
 ACCEPT_HTML = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -316,6 +317,11 @@ def polite_get(client: httpx.Client, url: str, *, retries: int = 2, use_cache: b
 
     Retries stop early once the host is cooling down. Raises httpx.HTTPError on network failure."""
     accept = client.headers.get("accept", "")
+    if cooling_down(url):
+        # The store keeps refusing us: don't send it another request until the pause is over.
+        left = int(host_state(url).cooldown_until - time.monotonic()) + 1
+        return httpx.Response(429, headers={"retry-after": str(left), "x-cw-not-sent": "cooling-down"},
+                              request=httpx.Request("GET", url), text="not sent: site is refusing our crawler")
     use_cache = use_cache and not kw and _cache_on()
     if use_cache:
         hit = _cache_get(url, accept)
@@ -326,7 +332,8 @@ def polite_get(client: httpx.Client, url: str, *, retries: int = 2, use_cache: b
         with slot(url, min_gap):
             resp = client.get(url, **kw)
         record(url, resp.status_code, retry_after_seconds(resp))
-        if resp.status_code not in REFUSED or attempt == retries or cooling_down(url):
+        if (resp.status_code not in REFUSED or attempt == retries or cooling_down(url)
+                or retry_after_seconds(resp) > MAX_INLINE_WAIT):
             break
     assert resp is not None
     if use_cache and resp.status_code < 400:

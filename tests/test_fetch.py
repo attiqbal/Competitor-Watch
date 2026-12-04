@@ -22,6 +22,7 @@ SIG = "sig1=:" + base64.b64encode(b"x" * 64).decode() + ":"
 
 def test_refusals_slow_the_host_down_and_success_speeds_it_up_again(monkeypatch):
     monkeypatch.setattr(fetch, "BACKOFF_MIN", 3.0)
+    monkeypatch.setattr(fetch, "COOLDOWN_SECONDS", 60.0)
     url = "https://shop.example/products/a"
     fetch.record(url, 429)
     assert fetch.host_state(url).delay == 3.0
@@ -70,7 +71,8 @@ def test_cache_only_inside_a_report_run():
     assert len(hits) == 3  # one report: the crawler and the SEO audit share one download
 
 
-def test_retries_stop_once_the_host_cools_down():
+def test_retries_stop_once_the_host_cools_down(monkeypatch):
+    monkeypatch.setattr(fetch, "COOLDOWN_SECONDS", 60.0)
     calls = []
 
     def handler(request):
@@ -80,8 +82,20 @@ def test_retries_stop_once_the_host_cools_down():
     client = httpx.Client(transport=httpx.MockTransport(handler))
     for _ in range(2):
         fetch.polite_get(client, "https://busy.example/p", retries=2)
-    # 3 tries for the first page; the second page stops after one more refusal (cooling down)
-    assert len(calls) == 4
+    # 3 tries for the first page; then the host is cooling down and the second page isn't requested at all
+    assert len(calls) == 3
+
+
+def test_long_retry_after_is_not_waited_out_page_by_page():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(429, headers={"retry-after": "60"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert fetch.polite_get(client, "https://slow.example/p", retries=2).status_code == 429
+    assert len(calls) == 1
 
 
 # ---------------- signatures ----------------

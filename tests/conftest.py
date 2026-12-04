@@ -92,6 +92,7 @@ def fast_fetch(monkeypatch):
 
     monkeypatch.setattr(fetch, "BACKOFF_MIN", 0.0)
     monkeypatch.setattr(fetch, "MAX_RETRY_AFTER", 0.0)
+    monkeypatch.setattr(fetch, "COOLDOWN_SECONDS", 0.0)
     fetch.clear_state()
     yield
     fetch.clear_state()
