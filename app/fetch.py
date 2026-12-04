@@ -61,9 +61,9 @@ ACCEPT_HTML = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 class HostState:
     delay: float
     next_at: float = 0.0
-    refusals_in_row: int = 0
+    refusals_in_row: dict[str, int] = field(default_factory=dict)   # per section of the site
     refused_total: int = 0
-    cooldown_until: float = 0.0
+    cooldown_until: dict[str, float] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -85,6 +85,13 @@ def host_state(url: str) -> HostState:
         return st
 
 
+def section(url: str) -> str:
+    """The part of a site a refusal applies to: the first path segment (Shopify limits /products/ pages
+    hard while the home page, collections and sitemaps stay open), or "" for top-level pages."""
+    path = urlparse(url).path.strip("/")
+    return path.split("/", 1)[0] if "/" in path else ""
+
+
 def retry_after_seconds(resp: httpx.Response) -> float:
     try:
         return max(0.0, float(resp.headers.get("retry-after", "")))
@@ -97,21 +104,23 @@ def record(url: str, status: int, retry_after: float = 0.0) -> None:
     st = host_state(url)
     now = time.monotonic()
     if status in REFUSED:
-        st.refusals_in_row += 1
+        sec = section(url)
+        st.refusals_in_row[sec] = st.refusals_in_row.get(sec, 0) + 1
         st.refused_total += 1
         st.delay = min(MAX_DELAY, max(st.delay * 2, BACKOFF_MIN))
         st.next_at = max(st.next_at, now + max(min(retry_after, MAX_RETRY_AFTER), st.delay))
-        if st.refusals_in_row >= COOLDOWN_AFTER:
-            st.cooldown_until = now + max(COOLDOWN_SECONDS, min(retry_after, MAX_RETRY_AFTER))
-            log.info("%s keeps refusing us (%s in a row): pausing optional requests", host_key(url), st.refusals_in_row)
+        if st.refusals_in_row[sec] >= COOLDOWN_AFTER:
+            st.cooldown_until[sec] = now + max(COOLDOWN_SECONDS, min(retry_after, MAX_RETRY_AFTER))
+            log.info("%s keeps refusing us on /%s (%s in a row): leaving those pages alone for a while",
+                     host_key(url), sec, st.refusals_in_row[sec])
     else:
-        st.refusals_in_row = 0
+        st.refusals_in_row[section(url)] = 0
         st.delay = max(config.CRAWL_DELAY_SECONDS, st.delay * 0.85)
 
 
 def cooling_down(url: str) -> bool:
-    """True while a host that keeps refusing us is being left alone."""
-    return host_state(url).cooldown_until > time.monotonic()
+    """True while the part of a site that keeps refusing us (e.g. its /products/ pages) is being left alone."""
+    return host_state(url).cooldown_until.get(section(url), 0.0) > time.monotonic()
 
 
 @contextlib.contextmanager
@@ -324,7 +333,7 @@ def polite_get(client: httpx.Client, url: str, *, retries: int = 2, use_cache: b
             return hit
     if cooling_down(url):
         # The store keeps refusing us: don't send it another request until the pause is over.
-        left = int(host_state(url).cooldown_until - time.monotonic()) + 1
+        left = int(host_state(url).cooldown_until.get(section(url), 0.0) - time.monotonic()) + 1
         return httpx.Response(429, headers={"retry-after": str(left), "x-cw-not-sent": "cooling-down"},
                               request=httpx.Request("GET", url), text="not sent: site is refusing our crawler")
     resp = None

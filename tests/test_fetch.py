@@ -30,10 +30,11 @@ def test_refusals_slow_the_host_down_and_success_speeds_it_up_again(monkeypatch)
     assert fetch.host_state(url).delay == 6.0
     assert not fetch.cooling_down(url)
     fetch.record(url, 429)
-    assert fetch.cooling_down(url)  # three refusals in a row: leave the store alone for a while
-    assert fetch.cooling_down("https://www.shop.example/")  # www and bare domain share one pace
+    assert fetch.cooling_down(url)  # three refusals in a row: leave those pages alone for a while
+    assert fetch.cooling_down("https://www.shop.example/products/b")  # www and bare domain are one site
+    assert not fetch.cooling_down("https://shop.example/collections/all")  # other parts of the site stay open
     fetch.record(url, 200)
-    assert fetch.host_state(url).refusals_in_row == 0 and fetch.host_state(url).delay < 12.0
+    assert fetch.host_state(url).refusals_in_row["products"] == 0 and fetch.host_state(url).delay < 12.0
 
 
 def test_one_request_at_a_time_per_host():
@@ -317,10 +318,12 @@ def test_cached_pages_still_served_while_the_store_cools_down(monkeypatch):
         status["code"] = 429
         for _ in range(3):
             fetch.polite_get(client, "https://cool.example/products/x", retries=0)
-        assert fetch.cooling_down("https://cool.example/")
-        # the home page the crawler already read is reused by the SEO audit instead of being lost
+        assert fetch.cooling_down("https://cool.example/products/y")
+        # a product page the crawler already read is reused instead of being lost
+        status["code"] = 200
         assert fetch.polite_get(client, "https://cool.example/").status_code == 200
-        assert fetch.polite_get(client, "https://cool.example/other").headers.get("x-cw-not-sent") == "cooling-down"
+        assert fetch.polite_get(client, "https://cool.example/products/z").headers.get("x-cw-not-sent") == "cooling-down"
+        assert fetch.polite_get(client, "https://cool.example/collections/all").status_code == 200
 
 
 def test_refused_home_page_is_read_via_dataforseo_before_choosing_pages(monkeypatch):
