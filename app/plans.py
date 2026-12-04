@@ -33,6 +33,7 @@ class Plan:
     digest: str                      # "monthly" | "weekly"
     daily_checks: bool               # False = checked once a week before the digest
     sites: int = 1                   # client sites (Agency)
+    rank_keywords: int = 0           # your own searches checked on Google each week (results tracking)
     features: tuple[str, ...] = field(default_factory=tuple)
 
     @property
@@ -50,29 +51,29 @@ PLANS: dict[str, Plan] = {
             key="free", name="Free", monthly_gbp=0, yearly_gbp=None,
             blurb="Try it on one competitor.",
             competitors=1, pages_per_competitor=10, reports_per_month=3,
-            keyword_tracking=0, digest="monthly", daily_checks=False,
-            features=("1 competitor", "Monthly digest", "3 store reports a month", "Free Chrome extension"),
+            keyword_tracking=0, digest="monthly", daily_checks=False, rank_keywords=5,
+            features=("1 competitor", "Monthly digest", "3 store reports a month", "5 searches rank-tracked monthly", "Free Chrome extension"),
         ),
         Plan(
             key="starter", name="Starter", monthly_gbp=19, yearly_gbp=190,
             blurb="For a single shop owner.",
             competitors=3, pages_per_competitor=60, reports_per_month=20,
-            keyword_tracking=50, digest="weekly", daily_checks=True,
-            features=("3 competitors", "Checked every day", "Weekly digest", "50 tracked keywords each", "20 store reports a month"),
+            keyword_tracking=50, digest="weekly", daily_checks=True, rank_keywords=25,
+            features=("3 competitors", "Checked every day", "Weekly digest", "50 tracked keywords each", "Before-and-after results on 25 of your searches", "20 store reports a month"),
         ),
         Plan(
             key="growth", name="Growth", monthly_gbp=49, yearly_gbp=490,
             blurb="For shops in a busy category.",
             competitors=10, pages_per_competitor=60, reports_per_month=60,
-            keyword_tracking=250, digest="weekly", daily_checks=True,
-            features=("10 competitors", "Checked every day", "Weekly digest", "250 tracked keywords each", "Keyword-gap report", "60 store reports a month"),
+            keyword_tracking=250, digest="weekly", daily_checks=True, rank_keywords=100,
+            features=("10 competitors", "Checked every day", "Weekly digest", "250 tracked keywords each", "Keyword-gap report", "Before-and-after results on 100 of your searches", "60 store reports a month"),
         ),
         Plan(
             key="agency", name="Agency", monthly_gbp=129, yearly_gbp=None,
             blurb="For freelancers and agencies.",
             competitors=30, pages_per_competitor=70, reports_per_month=200,
-            keyword_tracking=750, digest="weekly", daily_checks=True, sites=5,
-            features=("30 competitors", "5 client sites", "Checked every day", "750 tracked keywords each", "200 store reports a month"),
+            keyword_tracking=750, digest="weekly", daily_checks=True, rank_keywords=300, sites=5,
+            features=("30 competitors", "5 client sites", "Checked every day", "750 tracked keywords each", "Before-and-after results on 300 searches", "200 store reports a month"),
         ),
     ]
 }
