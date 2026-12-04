@@ -151,6 +151,8 @@ def call(path: str, task: dict, ttl: timedelta = LABS_TTL) -> dict:
             raise DataForSEOError(f"DataForSEO: {t.get('status_message')} ({t.get('status_code')})")
     else:
         result = (t.get("result") or [{}])[0] or {}
+        if path.startswith("on_page/") and isinstance(result, dict) and t.get("id"):
+            result["_task_id"] = t["id"]  # On-Page raw HTML is looked up by the task id
     if m != "demo":
         store.cache_put(key, path, result)
     return result

@@ -86,6 +86,19 @@ def shop():
 
 
 @pytest.fixture(autouse=True)
+def fast_fetch(monkeypatch):
+    """No real waiting between requests in tests, and no pacing or cached answers carried between tests."""
+    from app import fetch
+
+    monkeypatch.setattr(fetch, "BACKOFF_MIN", 0.0)
+    monkeypatch.setattr(fetch, "MAX_RETRY_AFTER", 0.0)
+    monkeypatch.setattr(fetch, "COOLDOWN_SECONDS", 0.0)
+    fetch.clear_state()
+    yield
+    fetch.clear_state()
+
+
+@pytest.fixture(autouse=True)
 def fresh_db(tmp_path):
     from app import security
 

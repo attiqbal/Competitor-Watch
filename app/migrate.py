@@ -163,11 +163,30 @@ def _m4_results_tracking(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m5_crawl_signatures(conn: sqlite3.Connection) -> None:
+    # Shopify crawler-access signatures a store owner saved for their own store (app/crawl_access.py).
+    _script(conn,
+        """
+        CREATE TABLE IF NOT EXISTS crawl_signatures (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            host TEXT NOT NULL,
+            signature_input TEXT NOT NULL,
+            signature TEXT NOT NULL,
+            expires_at INTEGER,
+            created_at TEXT NOT NULL,
+            UNIQUE (user_id, host)
+        );
+        """
+    )
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _m1_accounts_and_billing,
     _m2_jobs,
     _m3_report_owner_ip,
     _m4_results_tracking,
+    _m5_crawl_signatures,
 ]
 
 

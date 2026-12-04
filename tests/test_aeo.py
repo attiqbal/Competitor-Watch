@@ -223,8 +223,6 @@ def site():
 
 def test_non_shop_site_audits_main_pages(site, monkeypatch):
     config.CRAWL_DELAY_SECONDS = 0
-    monkeypatch.setattr(audit, "MAX_RETRY_WAIT", 0.01)
-    monkeypatch.setattr(audit, "SLOWDOWN_DELAY", 0)
     monkeypatch.setattr(audit, "RETRY_LATER", 0)
     out = audit.audit_site(site.url, with_vitals=False, delay=0, check_bots=True)
     urls = [p["url"].replace(site.url, "") for p in out["pages"]]
@@ -249,8 +247,6 @@ def test_non_shop_site_audits_main_pages(site, monkeypatch):
 
 def test_always_refused_page_is_left_out(site, monkeypatch):
     config.CRAWL_DELAY_SECONDS = 0
-    monkeypatch.setattr(audit, "MAX_RETRY_WAIT", 0.01)
-    monkeypatch.setattr(audit, "SLOWDOWN_DELAY", 0)
     monkeypatch.setattr(audit, "RETRY_LATER", 0)
     site.block_bots = False
     out = audit.audit_site(site.url, pages=[site.url + "/", site.url + "/slow"], with_vitals=False, delay=0)
@@ -292,7 +288,7 @@ def test_pricing_page_with_product_data_on_a_non_shop_is_not_a_product_page():
 
 def test_page_refused_twice_is_tried_again_later(site, monkeypatch):
     config.CRAWL_DELAY_SECONDS = 0
-    for k, v in (("MAX_RETRY_WAIT", 0.01), ("SLOWDOWN_DELAY", 0), ("RETRY_LATER", 0)):
+    for k, v in (("RETRY_LATER", 0),):
         monkeypatch.setattr(audit, k, v)
     site.block_bots = False
     # /pricing: 429 on the first 3 hits (the first fetch and its 2 retries), then fine
@@ -303,7 +299,7 @@ def test_page_refused_twice_is_tried_again_later(site, monkeypatch):
 
 def test_shop_with_refused_product_pages_is_marked_partial(monkeypatch):
     from tests.conftest import FakeShop
-    for k, v in (("MAX_RETRY_WAIT", 0.01), ("SLOWDOWN_DELAY", 0), ("RETRY_LATER", 0)):
+    for k, v in (("RETRY_LATER", 0),):
         monkeypatch.setattr(audit, k, v)
     config.CRAWL_DELAY_SECONDS = 0
     shop = FakeShop()
