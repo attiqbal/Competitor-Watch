@@ -207,6 +207,25 @@ SAMPLE = {
 }
 
 
+# Made-up rankings for the sample shop's own pages, which feed its "best opportunities" list.
+SAMPLE_RANKS = {
+    "devon candles": {"rank": 2, "volume": 320, "intent": "commercial", "url": "https://lumenhollow.co.uk/"},
+    "soy wax melts": {"rank": 7, "volume": 2900, "intent": "transactional", "url": "https://lumenhollow.co.uk/collections/wax-melts"},
+    "beeswax candles": {"rank": 14, "volume": 1600, "intent": "transactional", "url": "https://lumenhollow.co.uk/collections/beeswax"},
+    "soy candles uk": {"rank": 24, "volume": 4400, "intent": "transactional", "url": "https://lumenhollow.co.uk/collections/soy-candles"},
+    "lumen hollow": {"rank": 1, "volume": 90, "intent": "navigational", "url": "https://lumenhollow.co.uk/"},
+}
+
+
 def sample_report() -> dict:
     import copy
-    return copy.deepcopy(SAMPLE)
+
+    from app.intel import opportunities
+
+    data = copy.deepcopy(SAMPLE)
+    gaps = [g for g in data["keyword_gaps"] if not g.get("your_rank")]
+    vocab = {w for k in list(SAMPLE_RANKS) + [g["keyword"] for g in gaps] for w in opportunities.words(k)}
+    data["you"]["ranks"] = {k: {"rank": v["rank"], "volume": v["volume"]} for k, v in SAMPLE_RANKS.items()}
+    data["opportunities"] = opportunities.build(domain="lumenhollow.co.uk", my_rankings=SAMPLE_RANKS, gaps=gaps,
+                                                own_brands={"lumen", "hollow"}, site=data["you"]["site"], vocab=vocab)
+    return data

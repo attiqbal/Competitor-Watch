@@ -1,0 +1,81 @@
+{# "Your results": before-and-after tracking of the owner's own site (app/progress.py). #}
+{% from "partials/icons.html" import icon %}
+{% macro delta(d, suffix="", lower_better=False) -%}
+  {%- if d and d.change -%}
+    {%- set good = (d.change < 0) if lower_better else (d.change > 0) -%}
+    <span class="badge {{ 'good' if good else 'bad' }}">{{ "+" if d.change > 0 }}{{ compact(d.change) }}{{ suffix }}</span>
+  {%- elif d -%}<span class="badge">No change</span>{%- endif -%}
+{%- endmacro %}
+<section class="card results" id="results">
+  <div class="card-head">
+    <div><h2>Your results</h2>
+      <p>{% if results.baseline_at %}Baseline {{ results.baseline_at }}{% if results.latest_at and results.latest_at != results.baseline_at %} · latest re-check {{ results.latest_at }}{% endif %}{% else %}Before and after each fix you make{% endif %}{% if results.last_live_check %} · Google checked {{ results.last_live_check }}{% endif %}</p></div>
+    {% if results.keywords and search_on %}
+    <form class="right" method="post" action="/results/recheck" data-loading><button class="btn btn-sm btn-ghost" type="submit" {% if not can_recheck or results.pending_checks %}disabled title="Checked in the last day"{% endif %}>{{ icon("refresh", 14) }} {% if results.pending_checks %}Checking…{% else %}Check rankings now{% endif %}</button></form>
+    {% endif %}
+  </div>
+
+  {% if not results.has_data %}
+  <div class="empty">
+    <div class="icon">{{ icon("trend", 22) }}</div>
+    <b>No baseline yet</b>
+    <p class="small" style="margin:6px auto 0;max-width:420px">Run a report on your own site while signed in. We save today's scores and rankings as your starting point, then re-check every week so you can see what each fix changed.</p>
+  </div>
+  {% else %}
+  <div class="res-kpis">
+    <div><span class="k">SEO health</span><span class="v">{% if results.seo %}{{ results.seo.before }} → <b>{{ results.seo.after }}</b>{% else %}<b>{{ results.seo_now if results.seo_now is not none else "–" }}</b>{% endif %}</span>{{ delta(results.seo) }}</div>
+    <div><span class="k">AI-search readiness</span><span class="v">{% if results.aeo %}{{ results.aeo.before }} → <b>{{ results.aeo.after }}</b>{% else %}<b>{{ results.aeo_now if results.aeo_now is not none else "–" }}</b>{% endif %}</span>{{ delta(results.aeo) }}</div>
+    <div><span class="k">Tracked searches on page 1</span><span class="v">{% if results.top10.after is not none %}{% if results.top10.before is not none and results.top10.before != results.top10.after %}{{ results.top10.before }} → {% endif %}<b>{{ results.top10.after }}</b> <small>of {{ results.keywords|length }}</small>{% else %}<b>–</b>{% endif %}</span></div>
+    <div><span class="k" title="DataForSEO's estimate of monthly visits from Google. Their data refreshes every few weeks, so it lags behind your fixes.">Est. Google visits / month</span><span class="v">{% if results.traffic %}{{ compact(results.traffic.before) }} → <b>{{ compact(results.traffic.after) }}</b>{% else %}<b>{{ compact(results.traffic_now) if results.traffic_now is not none else "–" }}</b>{% endif %}</span>{{ delta(results.traffic) }}</div>
+  </div>
+
+  {% if results.outcomes %}
+  <h3 class="res-h">After your fixes</h3>
+  <ul class="list-plain res-fixes">
+    {% for o in results.outcomes[:6] %}
+    <li><span class="fi-dot {{ 'good' if o.verified or (o.moves and o.moves[0].gain > 0) else ('wait' if o.waiting else '') }}">{{ icon("check" if o.verified else ("clock" if o.waiting else "trend"), 14) }}</span>
+      <span class="grow-wrap">{{ o.sentence }}
+        {% if o.verified is sameas true %} <span class="badge good">Re-checked: fixed</span>{% elif o.verified is sameas false %} <span class="badge warn">Still detected</span>{% endif %}
+        {% for m in o.moves[:2] if m.before_source == "labs" %}{% if loop.first %} <span class="tiny muted">(starting position from DataForSEO's monthly data)</span>{% endif %}{% endfor %}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted small">Tick "I've done this" on a fix in <a href="/r/{{ latest_token }}#fixes">your report</a> and we'll show what changed after it.</p>
+  {% endif %}
+
+  <h3 class="res-h">Searches we track on Google <span class="muted tiny">{{ results.keywords|length }} of {{ rank_cap }}</span></h3>
+  {% if results.keywords %}
+  <div class="table-wrap">
+    <table class="cmp res-table">
+      <thead><tr><th>Search</th><th class="r">Start</th><th class="r">Now</th><th class="r">Change</th><th></th></tr></thead>
+      <tbody>
+      {% for k in results.keywords %}
+      <tr><td><b>{{ k.keyword }}</b>{% if k.volume %} <span class="tiny muted">{{ compact(k.volume) }}/mo</span>{% endif %}{% if k.source == "gap" %} <span class="badge">Competitor gap</span>{% endif %}</td>
+        <td class="r num">{{ k.first_text }}{% if k.first and k.first.source == "labs" %}<sup title="From DataForSEO's monthly ranking data, before our first live Google check">*</sup>{% endif %}</td>
+        <td class="r num">{{ k.last_text }}</td>
+        <td class="r">{% if k.move and k.move.gain > 0 %}<span class="badge good">{% if k.move.before %}▲ {{ k.move.gain if k.move.after else "" }}{% else %}New{% endif %}</span>{% elif k.move and k.move.gain < 0 %}<span class="badge bad">▼ {{ -k.move.gain if k.move.before and k.move.after else "" }}</span>{% elif k.move %}<span class="tiny muted">–</span>{% endif %}</td>
+        <td class="r"><form method="post" action="/results/keywords/{{ k.id }}/delete"><button class="btn-link danger small" type="submit" aria-label="Stop tracking {{ k.keyword }}">{{ icon("trash", 14) }}</button></form></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if results.keywords|length < rank_cap %}
+  <form method="post" action="/results/keywords" class="inline-form" style="margin-top:12px">
+    <input name="keyword" placeholder="a search your customers use, e.g. soy candles uk" aria-label="Search to track" required maxlength="120">
+    <button class="btn btn-ghost" type="submit">{{ icon("plus", 16) }} Track</button>
+  </form>
+  {% endif %}
+  {% if not search_on %}<p class="muted tiny" style="margin:8px 0 0">Google position checks need search data switched on for this server.</p>{% endif %}
+
+  {% if results.events %}
+  <details class="res-timeline">
+    <summary>Timeline ({{ results.events|length }})</summary>
+    <ul class="timeline">
+      {% for e in results.events %}<li class="ev-{{ e.kind }}"><span class="when">{{ e.date }}</span><b>{{ e.title }}</b> {{ e.text }}</li>{% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  <p class="muted tiny" style="margin:12px 0 0">{{ results.caveat }} Positions are from Google UK, desktop, first {{ results.keywords[0].depth if results.keywords else 30 }} results.</p>
+  {% endif %}
+</section>
