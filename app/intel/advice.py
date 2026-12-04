@@ -18,15 +18,16 @@ from app.intel.evidence import Evidence, check_claim
 log = logging.getLogger(__name__)
 
 SYSTEM = (
-    "You are a sharp e-commerce growth adviser for small UK online shops. You write in plain British English "
-    "for a busy owner who is not an SEO expert. You are given numbered evidence (E1, E2, ...) collected from "
+    "You are a sharp growth adviser for small UK businesses with a website: online shops, and also service, "
+    "education, SaaS and local businesses. You write in plain British English for a busy owner who is not an SEO expert. You are given numbered evidence (E1, E2, ...) collected from "
     "search data and the shops' own pages. Rules you must follow:\n"
     "1. Every point must cite the evidence ids it relies on, in its evidence list.\n"
     "2. Only use numbers that appear in the evidence you cite, written the same way. Do not calculate new numbers.\n"
     "3. Only name competitors and websites that appear in the evidence.\n"
     "4. Search traffic figures are estimates: say 'about' or 'an estimated'.\n"
     "5. Be specific and practical: name the product, search, price or page, and the concrete action, "
-    "including where in Shopify to do it when relevant.\n"
+    "including where in their site builder to do it when the evidence names the platform (for example Shopify or "
+    "WordPress); never give Shopify steps for a site that isn't on Shopify.\n"
     "6. If the evidence doesn't support a point, leave it out. Fewer, solid points beat many weak ones."
 )
 
@@ -90,12 +91,34 @@ def generate(report: dict, ev: Evidence) -> dict:
     return verify(raw, report, ev, rules)
 
 
+def _platform(report: dict) -> str:
+    audit = (report.get("you") or {}).get("seo_audit") or {}
+    return audit.get("platform") or "other"
+
+
+def _platform_note(report: dict) -> str:
+    audit = (report.get("you") or {}).get("seo_audit") or {}
+    names = {"shopify": "Shopify", "woocommerce": "WordPress with WooCommerce", "wordpress": "WordPress", "wix": "Wix",
+             "squarespace": "Squarespace", "webflow": "Webflow"}
+    bits = []
+    if audit.get("platform") in names:
+        bits.append(f"built on {names[audit['platform']]}")
+    if audit.get("site_kind") == "site":
+        bits.append("not an online shop (services, education or similar)")
+    return f" ({'; '.join(bits)})" if bits else ""
+
+
+def _how(report: dict, shopify: str, wordpress: str, other: str) -> str:
+    p = _platform(report)
+    return shopify if p == "shopify" else wordpress if p in ("wordpress", "woocommerce") else other
+
+
 def _prompt(report: dict, ev: Evidence) -> str:
     you = (report.get("you") or {}).get("domain") or report.get("domain")
     comps = [c["domain"] for c in report.get("competitors") or []]
     lines = [f"{e['id']}: {e['text']} [{e['source']}]" for e in ev.items]
     return (
-        f"The owner's store is {you}. Its competitors: {', '.join(comps) or 'none found'}.\n\n"
+        f"The owner's site is {you}{_platform_note(report)}. Its competitors: {', '.join(comps) or 'none found'}.\n\n"
         "Evidence:\n" + "\n".join(lines) + "\n\n"
         "Write: what the store sells and who for; where it stands; 3-6 improvements to its own store "
         "(e.g. searches to target, page fixes, pricing, getting named in AI answers, earning links); and for each "
@@ -176,7 +199,9 @@ def rule_based(report: dict, ev: Evidence) -> dict:
         imp.append({
             "title": "Let Google show your home page",
             "why": "Your home page tells Google not to list it (noindex), so you can't be found for your own name.",
-            "how": "In Shopify admin, check Online Store > Preferences and any SEO app for a 'hide from search engines' setting, and remove it.",
+            "how": _how(report, "In Shopify admin, check Online Store > Preferences and any SEO app for a 'hide from search engines' setting, and remove it.",
+                        "In WordPress, untick Settings > Reading > 'Discourage search engines', and check Yoast or Rank Math for a noindex setting on the home page.",
+                        "Remove the 'noindex' robots meta tag (or X-Robots-Tag header) from your home page; your site builder or SEO plugin usually has a 'hide from search engines' setting."),
             "impact": "high", "effort": "quick", "evidence": first(domain=me, topic="noindex"),
         })
     gaps = report.get("keyword_gaps") or []
@@ -211,7 +236,10 @@ def rule_based(report: dict, ev: Evidence) -> dict:
         imp.append({
             "title": "Add a meta description to your home page",
             "why": "Your home page has none, so Google picks random text to show under your link and fewer people click.",
-            "how": "Shopify admin > Online Store > Preferences > Home page meta description. Say what you sell, who for, and one reason to buy (for example free delivery).",
+            "how": _how(report, "Shopify admin > Online Store > Preferences > Home page meta description.",
+                        "Edit the home page > Yoast/Rank Math box > Meta description.",
+                        "Set the home page's meta description in your site builder's SEO settings.")
+                   + " Say what you offer, who for, and one reason to choose you.",
             "impact": "medium", "effort": "quick", "evidence": first(domain=me, topic="meta"),
         })
     title = site.get("title") or ""
@@ -219,15 +247,20 @@ def rule_based(report: dict, ev: Evidence) -> dict:
         imp.append({
             "title": "Rewrite your home page title",
             "why": f"It is {len(title)} characters long; titles of 30 to 65 characters that start with what you sell get more clicks.",
-            "how": "Shopify admin > Online Store > Preferences > Home page title. Put your main product words first"
-                   + (f" (for example \"{niche['label'].title()}\")" if niche.get("label") else "") + ", then your shop name.",
+            "how": _how(report, "Shopify admin > Online Store > Preferences > Home page title.", "Edit the home page > Yoast/Rank Math box > SEO title.",
+                        "Set the home page title in your site builder's SEO settings.")
+                   + " Put the words people search for first"
+                   + (f" (for example \"{niche['label'].title()}\")" if niche.get("label") else "") + ", then your business name.",
             "impact": "medium", "effort": "quick", "evidence": first(domain=me, topic="title"),
         })
     if site.get("products_checked") and site.get("products_with_price_data", 0) < site["products_checked"]:
         imp.append({
             "title": "Make your prices visible to Google",
             "why": f"Only {site.get('products_with_price_data', 0)} of {site['products_checked']} product pages we read publish a price Google can read, so those products can't show prices in search or Google Shopping.",
-            "how": "Use a theme that outputs Product structured data (most Shopify 2.0 themes do), or add an SEO app that does, then test a product page in Google's Rich Results Test.",
+            "how": _how(report, "Use a theme that outputs Product structured data (most Shopify 2.0 themes do), or add an SEO app that does,",
+                        "WooCommerce adds Product data; if it's missing, check Yoast WooCommerce SEO or Rank Math is active,",
+                        "Add Product structured data (JSON-LD) with name, price, currency and availability to each product page,")
+                   + " then test a product page in Google's Rich Results Test.",
             "impact": "medium", "effort": "medium", "evidence": first(domain=me, topic="price_data"),
         })
     pricier = [m for m in report.get("price_matches") or [] if m["diff_pct"] <= -10]

@@ -22,7 +22,8 @@ METRICS = [
     {"key": "top10", "label": "Page-one rankings", "short": "Top 10", "help": "Searches where the site is on Google's first page.", "higher": True, "search": True},
     {"key": "ref_domains", "label": "Sites linking in", "short": "Links", "help": "Other websites that link to the site (referring domains). More links usually means higher rankings.", "higher": True, "search": True},
     {"key": "ai_share", "label": "AI answers share", "short": "AI share", "help": "How often AI assistants (ChatGPT, Gemini, Google AI) mention the site when shoppers ask for recommendations.", "higher": True, "search": False, "pct": True},
-    {"key": "score", "label": "SEO health", "short": "SEO", "help": "Our 0-100 check of the home page and product pages.", "higher": True, "search": False},
+    {"key": "score", "label": "SEO health", "short": "SEO", "help": "Our 0-100 check of the home page and main pages.", "higher": True, "search": False},
+    {"key": "aeo_score", "label": "AI-search readiness", "short": "AI-ready", "help": "Our 0-100 check of whether ChatGPT, Perplexity, Copilot and Google's AI answers can reach, understand and quote the site. A checklist, not a measure of how often AI cites it.", "higher": True, "search": False},
     {"key": "products", "label": "Products", "short": "Products", "help": "Products listed in the site's sitemap.", "higher": True, "search": False},
     {"key": "price_median", "label": "Typical price", "short": "Typical price", "help": "Middle price of a sample of products.", "higher": None, "search": False},
 ]
@@ -134,7 +135,9 @@ def _normalise_check(c: dict) -> dict:
         "category": c.get("category") or "general",
         "impact": impact or "medium",
         "why": c.get("why") or c.get("detail") or c.get("message") or c.get("description") or "",
-        "how": c.get("how") or c.get("fix_shopify") or c.get("fix") or c.get("recommendation") or "",
+        # fix_platform holds steps for the site's own platform (Shopify, WordPress) and is empty otherwise,
+        # so a non-Shopify site never sees Shopify menus.
+        "how": c.get("how") or c.get("fix_platform") or c.get("fix") or c.get("fix_shopify") or c.get("recommendation") or "",
         "url": c.get("url"),
         "page_type": c.get("page_type"),
     }
@@ -145,6 +148,8 @@ def _normalise_audit(audit: dict | None) -> dict | None:
         return None
     score = _num(audit.get("score"))
     raw = audit.get("checks") or audit.get("findings") or audit.get("issues") or []
+    if audit.get("aeo"):
+        raw = [c for c in raw if c.get("category") != "AI readiness"]  # shown in the AI-search section instead
     checks = [_normalise_check(c) for c in raw]
     order = {"fail": 0, "warn": 1, "pass": 2}
     impact = {"high": 0, "critical": 0, "medium": 1, "low": 2}
@@ -182,6 +187,35 @@ def _normalise_audit(audit: dict | None) -> dict | None:
         "vitals": vitals,
         "pages": [{"url": p.get("url"), "type": p.get("type"), "score": _num(p.get("score"))} for p in audit.get("pages") or []],
         "source": audit.get("source") or ("full" if audit.get("rule_version") else "basic"),
+        "site_kind": audit.get("site_kind"),
+        "unchecked": audit.get("unchecked_pages") or [],
+        "partial": bool(audit.get("partial")),
+        "missing_types": audit.get("missing_page_types") or [],
+        "aeo": _normalise_aeo(audit.get("aeo")),
+    }
+
+
+def _normalise_aeo(a: dict | None) -> dict | None:
+    """AI-search readiness (app/seo/aeo.py): score, categories, fixes and the crawler table."""
+    if not a or _num(a.get("score")) is None:
+        return None
+    score = round(_num(a["score"]))
+    checks = [_normalise_check(c) for c in a.get("findings") or [] if c.get("severity") != "info"]
+    order = {"fail": 0, "warn": 1, "pass": 2}
+    checks.sort(key=lambda c: order[c["status"]])
+    cats = []
+    for k in (a.get("categories") or {}).values():
+        cats.append({"name": k.get("label"), "score": _num(k.get("score")), **grade_for(_num(k.get("score")))})
+    crawlers = a.get("crawlers") or []
+    return {
+        "score": score, **grade_for(score),
+        "word": a.get("grade") or grade_for(score)["label"],
+        "categories": cats,
+        "checks": checks,
+        "search_crawlers": [c for c in crawlers if c.get("kind") == "search"],
+        "training_crawlers": [c for c in crawlers if c.get("kind") == "training"],
+        "llms_txt": a.get("llms_txt"),
+        "note": a.get("note") or "",
     }
 
 
@@ -214,6 +248,7 @@ def _row(entry: dict, is_you: bool) -> dict:
         "price_high": _num(site.get("price_high")),
         "currency": site.get("currency") or entry.get("currency"),
         "score": audit["score"] if audit else None,
+        "aeo_score": audit["aeo"]["score"] if audit and audit.get("aeo") else None,
         "audit": audit,
         "ref_domains": _num((entry.get("backlinks") or {}).get("referring_domains")),
         "ai_share": _num((entry.get("ai_visibility") or {}).get("share_pct")),

@@ -13,7 +13,8 @@ def test_public_pages_render():
         sample = client.get("/sample")
         assert sample.status_code == 200
         for text in ("You vs your competitors", "What to fix first", "How to win their customers",
-                     "Searches your competitors win", "Your SEO health", "Do AI assistants recommend you", "Price check"):
+                     "Searches your competitors win", "Your SEO health", "Do AI assistants recommend you", "Price check",
+                     "Ready for AI search?", "AI search crawlers", "PerplexityBot", "AI-ready"):
             assert text in sample.text, text
         pricing = client.get("/pricing")
         assert "Most popular" in pricing.text and "£49" in pricing.text
@@ -68,3 +69,23 @@ def test_sample_ranks():
     assert traffic["rank"] == 3 and traffic["leader"] == "fernwickcandles.co.uk"
     assert v["improvements"][0]["impact"] == "high"
     assert any(w["competitor"] == "fernwickcandles.co.uk" and len(w["tactics"]) == 2 for w in v["win"])
+
+
+def test_view_reads_aeo_and_platform_fixes():
+    audit = {"score": 70, "rule_version": "x", "platform": "wordpress", "site_kind": "site",
+             "unchecked_pages": [{"url": "https://a.co.uk/slow", "status": 429}],
+             "findings": [
+                 {"rule": "CNT-05", "severity": "warning", "category": "Content", "title": "No description", "fix": "Write one.",
+                  "fix_shopify": "", "fix_platform": "Yoast box > Meta description."},
+                 {"rule": "AIR-01", "severity": "critical", "category": "AI readiness", "title": "AI blocked", "fix": "Allow."}],
+             "aeo": {"score": 42, "grade": "Poor", "categories": {"access": {"label": "Can AI tools reach it", "score": 40}},
+                     "findings": [{"rule": "AEO-02", "severity": "critical", "title": "Firewall", "fix": "Allow bots."},
+                                  {"rule": "AIR-04", "severity": "info", "title": "No llms.txt", "fix": ""}],
+                     "crawlers": [{"bot": "OAI-SearchBot", "powers": "ChatGPT search", "kind": "search", "allowed": True, "http_status": 403}]}}
+    v = report_view.build({"domain": "a.co.uk", "you": {"domain": "a.co.uk", "seo_audit": audit}})
+    a = v["audit"]
+    assert [c["id"] for c in a["checks"]] == ["CNT-05"]  # AI readiness moves to the AEO section
+    assert a["checks"][0]["how"] == "Yoast box > Meta description."
+    assert a["aeo"]["score"] == 42 and [c["id"] for c in a["aeo"]["checks"]] == ["AEO-02"]  # info items aren't fixes
+    assert a["aeo"]["search_crawlers"][0]["http_status"] == 403 and v["you"]["aeo_score"] == 42
+    assert a["unchecked"][0]["status"] == 429

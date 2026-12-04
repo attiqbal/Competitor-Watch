@@ -176,6 +176,10 @@ CASES = {
     "AIR-05": html_case("home", '"sameAs": ["https://instagram.com/acme"]', '"url": "https://acme.co.uk"'),
     "AIR-06": facts_case("home", ai_shelf_topics=["soy candles"]),
     "AIR-07": facts_case("home", merchant_center=False),
+    "IDX-13": html_case("product", "<main>", '<main><a onclick="go(1)">A</a><a href="javascript:go(2)">B</a><a href="javascript:void(0)">C</a>'),
+    "IDX-14": facts_case("home", has_sitemap=False),
+    "TEC-08": facts_case("home", has_robots_txt=False),
+    "IMG-06": html_case("product", "<main>", '<main><img src="/a.jpg" alt="DSC_0012.jpg" width="9" height="9"><img src="/b.jpg" alt="IMG_77.png" width="9" height="9">'),
 }
 
 
@@ -197,7 +201,7 @@ def test_rule_fires(rule_id):
 def test_every_rule_has_a_case():
     single_page = {r for r, _ in rules.RULES}
     assert single_page - {c.split('/')[0] for c in CASES} == set()
-    assert len(rules.IMPLEMENTED) == 63
+    assert len(rules.IMPLEMENTED) == 67
 
 
 def test_duplicate_titles_across_pages():
@@ -246,7 +250,7 @@ def test_audit_site_on_local_shop(shop):
     assert 0 <= out["score"] <= 100 and out["grade"] in ("Good", "Needs work", "Poor")
     assert set(out["category_scores"]) == set(rules.CATEGORIES.values())
     assert any(f["rule"] == "TEC-01" for f in out["findings"])  # fake shop has no viewport tag
-    assert out["rules_checked"] == 63
+    assert out["rules_checked"] == 67
 
 
 def test_non_shopify_page_types():

@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 
 from app.seo.facts import PageFacts, has_filter_params
 
-RULE_VERSION = "2026.12.2"
+RULE_VERSION = "2026.12.3"
 # AIR-08 (AI crawlers see only part of the text) is extension-only: it needs the rendered page.
 
 CRITICAL, WARNING, TIP, INFO = "critical", "warning", "tip", "info"
@@ -32,7 +32,8 @@ CATEGORIES = {
 AI_SEARCH_BOTS = ["OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Claude-SearchBot", "Bingbot"]
 AI_TRAINING_BOTS = ["GPTBot", "ClaudeBot", "Google-Extended", "CCBot"]
 RANKABLE = {"home", "product", "collection"}
-LANG_RE = re.compile(r"^(x-default|[a-z]{2,3}(-[A-Za-z]{2}|-\d{3})?)$", re.I)
+# BCP 47 language tag as hreflang uses it: language, optional script (zh-Hans), optional region (en-GB, es-419).
+LANG_RE = re.compile(r"^(x-default|[a-z]{2,3}(-[A-Za-z]{4})?(-[A-Za-z]{2}|-\d{3})?)$", re.I)
 
 
 @dataclass
@@ -46,7 +47,7 @@ class Finding:
 
     @property
     def category(self) -> str:
-        return CATEGORIES[self.rule.split("-")[0]]
+        return CATEGORIES.get(self.rule.split("-")[0], "Answer engines")
 
     def as_dict(self) -> dict:
         return {
@@ -78,7 +79,7 @@ def _path(url: str) -> str:
 
 @rule("IDX-01")
 def noindex(f: PageFacts):
-    if f.page_type in RANKABLE and ("noindex" in f.meta_robots or "noindex" in f.x_robots_tag):
+    if (f.page_type in RANKABLE or f.key_page) and ("noindex" in f.meta_robots or "noindex" in f.x_robots_tag):
         return F("IDX-01", CRITICAL, "Page is hidden from Google (noindex)",
                  f"This {f.page_type} page tells Google not to index it, so it can't appear in search results.",
                  "Remove the noindex robots tag or X-Robots-Tag header.",
@@ -220,6 +221,34 @@ def filtered_indexable(f: PageFacts):
         return F("IDX-12", TIP, "Filtered or sorted page can be indexed",
                  "Filter, sort and page-number addresses create many near-duplicate pages.",
                  "Give them a canonical to the main collection page.")
+    return []
+
+
+@rule("IDX-13")
+def uncrawlable_links(f: PageFacts):
+    if f.uncrawlable_links >= 3:
+        return F("IDX-13", TIP, f"{f.uncrawlable_links} links search engines can't follow",
+                 "Links with no href, or a javascript: href, work for visitors but crawlers can't follow them to find your pages.",
+                 "Use normal <a href=\"/page\"> links for navigation.")
+    return []
+
+
+@rule("IDX-14")
+def no_sitemap(f: PageFacts):
+    if f.page_type == "home" and f.has_sitemap is False:
+        return F("IDX-14", WARNING if f.site_kind == "site" else TIP, "No XML sitemap found",
+                 "Neither /sitemap.xml nor a Sitemap: line in robots.txt points to one, so search engines must find every page through links.",
+                 "Publish a sitemap.xml, add a 'Sitemap:' line to robots.txt and submit it in Google Search Console.",
+                 "Shopify makes /sitemap.xml automatically; if it's missing, check the store isn't password-protected.")
+    return []
+
+
+@rule("TEC-08")
+def robots_missing(f: PageFacts):
+    if f.page_type == "home" and f.has_robots_txt is False:
+        return F("TEC-08", TIP, "No robots.txt file",
+                 "Crawlers treat a missing robots.txt as 'allow everything', which is fine, but you lose the place to list your sitemap and control crawlers.",
+                 "Add /robots.txt with 'User-agent: *', 'Allow: /' and a 'Sitemap:' line.")
     return []
 
 
@@ -399,6 +428,17 @@ def main_image_alt(f: PageFacts):
     return []
 
 
+@rule("IMG-06")
+def filename_alt(f: PageFacts):
+    named = [i for i in f.images if i["alt"] and _FILENAME_ALT.search(i["alt"].strip())]
+    if len(named) >= 2:
+        return F("IMG-06", TIP, f"{len(named)} images use a file name as alt text",
+                 f"For example \"{named[0]['alt'][:40]}\". File names don't describe the image to blind visitors or Google Images.",
+                 "Replace them with a few words describing what the image shows.",
+                 "Products > open product > click the image > Edit alt text.")
+    return []
+
+
 @rule("IMG-04")
 def no_dimensions(f: PageFacts):
     missing = [i for i in f.images if not i["width"] or not i["height"]]
@@ -413,7 +453,13 @@ def no_dimensions(f: PageFacts):
 @rule("IMG-05")
 def lazy_hero(f: PageFacts):
     main_imgs = [i for i in f.images if i.get("in_main", True)]
-    first = [i for i in main_imgs[:2] if (i["width"] or 0) >= 300 or i is main_imgs[0]]
+    # If the theme already marks an image as the priority (hero) image, or loads an early image eagerly,
+    # the LCP image is handled; only flag when the first large image is the lazy one.
+    if any(i.get("fetchpriority") == "high" for i in f.images):
+        return []
+    first = [i for i in main_imgs[:3] if (i["width"] or 0) >= 300] or main_imgs[:1]
+    if any(i["loading"] == "eager" for i in main_imgs[:3]):
+        return []
     if first and first[0]["loading"] == "lazy" and f.page_type in ("home", "product"):
         return F("IMG-05", WARNING, "Main image is lazy-loaded",
                  "The first big image loads late, which slows Largest Contentful Paint.",
@@ -436,9 +482,18 @@ def heavy_images(f: PageFacts):
 
 # ---------------- Links ----------------
 
+# Statuses that mean "the server refused or failed this time" (rate limits, bot protection, timeouts),
+# not "the page is missing". A link with one of these is reported as unchecked, never as broken.
+UNCHECKED_STATUSES = {401, 403, 405, 408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 599}
+
+
+def is_broken_status(code: int) -> bool:
+    return code >= 400 and code not in UNCHECKED_STATUSES
+
+
 @rule("LNK-01")
 def broken_links(f: PageFacts):
-    broken = [u for u, s in f.link_statuses.items() if s >= 400]
+    broken = [u for u, s in f.link_statuses.items() if is_broken_status(s)]
     if broken:
         return F("LNK-01", WARNING, f"{len(broken)} broken internal link{'s' if len(broken) > 1 else ''}",
                  "Links to missing pages waste visitors' clicks and Google's crawl. First: " + broken[0],
@@ -530,7 +585,7 @@ def offers_incomplete(f: PageFacts):
 
 @rule("ECO-03")
 def price_mismatch(f: PageFacts):
-    if not f.products or not f.visible_prices:
+    if not f.products or not f.visible_prices or f.site_kind == "site":
         return []
     prices = {p for p in (_offer_price(o) for o in _offers(f.products[0])) if p is not None}
     if prices and not any(abs(v - p) < 0.01 for v in f.visible_prices for p in prices):
@@ -543,7 +598,8 @@ def price_mismatch(f: PageFacts):
 
 @rule("ECO-04")
 def product_fields(f: PageFacts):
-    if not f.products:
+    # Barcodes, brand and shipping are shop concerns: a service or plans page with Product data is left alone.
+    if not f.products or f.site_kind == "site":
         return []
     p = f.products[0]
     missing = [k for k in ("image", "brand") if not p.get(k)]
@@ -568,7 +624,7 @@ def no_rating(f: PageFacts):
 
 @rule("ECO-06")
 def merchant_fields(f: PageFacts):
-    if not f.products:
+    if not f.products or f.site_kind == "site":
         return []
     offers = _offers(f.products[0])
     if offers and not any(o.get("shippingDetails") for o in offers) or offers and not any(o.get("hasMerchantReturnPolicy") for o in offers):
@@ -633,7 +689,7 @@ def json_ld_errors(f: PageFacts):
     if f.json_ld_errors:
         out += F("ECO-10", WARNING, f"{f.json_ld_errors} broken structured-data block{'s' if f.json_ld_errors > 1 else ''}",
                  "Google ignores JSON-LD it can't read.", "Fix the JSON syntax (test with Google's Rich Results Test).")
-    if len(f.products) > 1:
+    if len(f.products) > 1 and f.site_kind != "site":  # several plans on a pricing page are fine
         names = {str(p.get("name")) for p in f.products}
         prices = {_offer_price(o) for p in f.products for o in _offers(p)[:1]}
         if len(prices - {None}) > 1 or len(names) > 1:
@@ -782,7 +838,7 @@ def ai_bots(f: PageFacts):
     out = []
     if f.robots_blocked_ai_search:
         out += F("AIR-01", CRITICAL, "AI search tools are blocked",
-                 f"robots.txt blocks {', '.join(f.robots_blocked_ai_search)}, so ChatGPT, Perplexity and similar can't cite your shop.",
+                 f"robots.txt blocks {', '.join(f.robots_blocked_ai_search)}, so ChatGPT, Perplexity and similar can't cite your site.",
                  "Allow AI search crawlers in robots.txt.", "Online Store > Themes > Edit code > robots.txt.liquid.")
     if f.robots_blocked_ai_training and f.page_type == "home":
         out += F("AIR-01", INFO, "AI training crawlers are blocked",
@@ -812,8 +868,10 @@ def faq(f: PageFacts):
 @rule("AIR-04")
 def llms(f: PageFacts):
     if f.page_type == "home" and f.has_llms_txt is False:
-        return F("AIR-04", TIP, "No /llms.txt (optional)", "An emerging, optional convention that summarises your site for AI tools.",
-                 "Optionally add /llms.txt with a short description and key links.")
+        return F("AIR-04", INFO, "No /llms.txt (optional)",
+                 "A community proposal that summarises your site for AI tools. Google says it doesn't use it, and no major AI "
+                 "search engine has confirmed using it, so it doesn't affect your score.",
+                 "Optional: add /llms.txt with a short description and links to your key pages.")
     return []
 
 
@@ -862,6 +920,33 @@ def merchant_center(f: PageFacts):
                  "Connect a Merchant Center product feed.",
                  "Install Shopify's Google & YouTube app and connect Merchant Center.")
     return []
+
+
+# Extra how-to steps for WordPress / WooCommerce (Yoast / Rank Math). Same text as extension/engine/rules.js.
+FIX_WORDPRESS = {
+    "IDX-01": "Edit the page > Yoast SEO > Advanced > 'Allow search engines to show this page' = Yes. Also check Settings > Reading > 'Discourage search engines' is off.",
+    "IDX-04": "Yoast and Rank Math add canonicals automatically; if missing, check the SEO plugin is active.",
+    "CNT-01": "Edit the page > Yoast/Rank Math box > SEO title.",
+    "CNT-02": "Edit the page > Yoast/Rank Math box > SEO title.",
+    "CNT-05": "Edit the page > Yoast/Rank Math box > Meta description.",
+    "CNT-06": "Edit the page > Yoast/Rank Math box > Meta description.",
+    "IMG-01": "Media > Library > click each image > Alternative Text.",
+    "ECO-01": "WooCommerce adds Product schema; Yoast WooCommerce SEO or Rank Math improve it.",
+    "ECO-04": "Products > edit > Inventory > SKU, and add a brand (Products > Brands in WooCommerce 9.6+).",
+    "ECO-06": "Rank Math Pro and Yoast WooCommerce SEO can add shipping and returns to Product schema.",
+    "SOC-01": "Yoast > Social, or Rank Math > Titles & Meta > Social, sets Open Graph tags.",
+    "AIR-01": "Yoast and Rank Math let you edit robots.txt under Tools > File editor.",
+    "AIR-05": "Yoast > Settings > Site representation > Other profiles (adds sameAs)."
+}
+
+
+def platform_fix(finding: dict, platform: str) -> str:
+    """The platform-specific fix for a finding, or "" when we have none for this platform."""
+    if platform == "shopify":
+        return finding.get("fix_shopify") or ""
+    if platform in ("wordpress", "woocommerce"):
+        return FIX_WORDPRESS.get(finding["rule"], "")
+    return ""
 
 
 def run_rules(f: PageFacts) -> list[Finding]:
@@ -914,14 +999,14 @@ DEFAULT_SEVERITY = {
     "ECO-06": "warning", "ECO-07": "warning", "ECO-08": "tip", "ECO-09": "tip", "ECO-10": "warning", "ECO-11": "tip",
     "ECO-12": "tip", "SOC-01": "warning", "SOC-02": "tip", "SOC-03": "tip", "TEC-01": "critical", "TEC-02": "warning",
     "TEC-03": "tip", "TEC-04": "tip", "TEC-05": "warning", "TEC-06": "tip", "AIR-01": "critical/info", "AIR-02": "warning",
-    "AIR-03": "tip", "AIR-04": "tip", "AIR-05": "tip", "AIR-06": "tip", "AIR-07": "tip",
-    "AIR-09": "warning", "TEC-07": "critical",
+    "AIR-03": "tip", "AIR-04": "info", "AIR-05": "tip", "AIR-06": "tip", "AIR-07": "tip",
+    "AIR-09": "warning", "TEC-07": "critical", "IDX-13": "tip", "IDX-14": "warning/tip", "TEC-08": "tip", "IMG-06": "tip",
 }
 # What each rule needs beyond the page HTML.
 NEEDS = {
     "IDX-02": "robots.txt", "AIR-01": "robots.txt", "IDX-07": "fetch", "IDX-08": "sitemap", "AIR-04": "fetch",
     "LNK-01": "fetch", "LNK-04": "fetch", "IMG-03": "pagespeed", "TEC-02": "pagespeed", "TEC-03": "pagespeed",
-    "CNT-03": "several pages", "CNT-10": "competitor pages", "AIR-06": "owner input", "AIR-07": "owner input",
+    "CNT-03": "several pages", "IDX-14": "sitemap", "TEC-08": "robots.txt", "CNT-10": "competitor pages", "AIR-06": "owner input", "AIR-07": "owner input",
 }
 
 

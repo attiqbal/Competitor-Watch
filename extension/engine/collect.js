@@ -296,6 +296,7 @@
         width: num(img.getAttribute("width")) || (rendered && img.clientWidth > 0 && img.hasAttribute("width") ? img.clientWidth : null),
         height: num(img.getAttribute("height")),
         loading: (img.getAttribute("loading") || "").toLowerCase(),
+        fetchpriority: (img.getAttribute("fetchpriority") || "").toLowerCase(),
         role: (img.getAttribute("role") || "").toLowerCase(),
         index: i,
       });
@@ -306,6 +307,11 @@
     const internal = [];
     let blankNoOpener = 0;
     const vague = [];
+    let uncrawlable = 0;
+    doc.querySelectorAll("a").forEach((a) => {
+      const href = (a.getAttribute("href") || "").trim();
+      if ((!href && a.hasAttribute("onclick")) || /^javascript:/i.test(href)) uncrawlable++;
+    });
     doc.querySelectorAll("a[href]").forEach((a) => {
       const href = (a.getAttribute("href") || "").trim();
       if (/^(#|mailto:|tel:|javascript:)/i.test(href)) return;
@@ -362,6 +368,7 @@
       internal_links: internal,
       external_blank_no_noopener: blankNoOpener,
       vague_anchor_texts: vague.slice(0, 50),
+      uncrawlable_links: uncrawlable,
       visible_prices: visible.slice(0, 50),
       compare_at_prices: compareAt.slice(0, 50),
       main_text: mainText.slice(0, 20000),

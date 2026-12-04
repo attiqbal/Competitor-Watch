@@ -228,7 +228,7 @@ def _seo_scores(me: dict, competitors: list[dict]) -> None:
         try:
             res = seo_audit.audit_site(
                 c.get("url") or f"https://{c['domain']}",
-                with_vitals=is_you and vitals_on, check_links=is_you,
+                with_vitals=is_you and vitals_on, check_links=is_you, check_bots=is_you,
             )
         except Exception as exc:  # noqa: BLE001
             log.info("SEO audit failed for %s: %s", c["domain"], exc)
@@ -239,12 +239,17 @@ def _seo_scores(me: dict, competitors: list[dict]) -> None:
             log.info("SEO audit skipped for %s: no page could be read", c["domain"])
             return  # a site we couldn't open would get a misleading score
         c["seo_score"] = int(res["score"])
-        keep = ("url", "rule_version", "score", "grade", "category_scores", "counts", "vitals", "rules_checked", "top_issues")
+        keep = ("url", "rule_version", "score", "grade", "category_scores", "counts", "vitals", "rules_checked", "top_issues",
+                "site_kind", "platform", "unchecked_pages", "partial", "missing_page_types")
         compact = {k: res.get(k) for k in keep}
         compact["source"] = "full"
         compact["pages"] = [{"url": p.get("url"), "type": p.get("type"), "score": p.get("score")} for p in res.get("pages") or []]
         # Your own audit keeps every finding (the report lists fixes); competitors keep the top issues only.
         compact["findings"] = res.get("findings") if is_you else res.get("top_issues")
+        a = res.get("aeo")
+        if a:
+            compact["aeo"] = a if is_you else {**a, "findings": [x for x in a["findings"] if x["severity"] in ("critical", "warning")][:5]}
+            c["aeo_score"] = a["score"]
         c["seo_audit"] = compact
 
     with ThreadPoolExecutor(max_workers=4) as pool:

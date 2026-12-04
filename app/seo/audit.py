@@ -3,12 +3,17 @@
 Public functions (see app/seo/__init__.py):
     audit_html(url, html, ...)   no network; for HTML you already have (e.g. sent by the extension)
     audit_page(url, ...)         one page, with robots.txt, redirects, canonical, links, optional speed data
-    audit_site(url, ...)         home + product + collection pages, site-wide checks and one overall score
+    audit_site(url, ...)         shops: home + product + collection pages; other sites: home + main pages
+                                 (services, pricing, about...). Site-wide checks, one SEO score and one AEO score.
+
+A page the server refuses (rate limit, bot protection, timeout) is retried with back-off and, if it still
+fails, reported as "couldn't check": it is never scored as an SEO fault.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
@@ -18,12 +23,19 @@ import xml.etree.ElementTree as ET
 import httpx
 
 from app import config
-from app.seo import rules, vitals
+from app.seo import aeo, rules, vitals
 from app.seo.facts import PageFacts, extract, page_type_of
 
 log = logging.getLogger(__name__)
 SEVERITY_ORDER = {rules.CRITICAL: 0, rules.WARNING: 1, rules.TIP: 2, rules.INFO: 3}
 SKIP_LINK_PARTS = ("/cart", "/account", "/search", "/checkout", "/password", "/policies/", "/apps/", "/cdn/")
+RETRY_STATUSES = (429, 503)
+SLOWDOWN_DELAY = 2.0     # seconds between requests once a site has asked us to slow down
+RETRY_LATER = 30.0       # minimum wait before one last try at refused pages; a longer Retry-After (up to 90s) is honoured
+MAX_RETRY_LATER = 90.0
+LINK_BUDGET = 20         # most internal links checked per site audit (each is a request; shops rate-limit hard)
+MAX_RETRY_WAIT = 15.0
+BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 
 
 class Site:
@@ -34,13 +46,18 @@ class Site:
         self.base = f"{p.scheme}://{p.netloc}"
         self.delay = config.CRAWL_DELAY_SECONDS if delay is None else delay
         self.client = client or httpx.Client(
-            headers={"User-Agent": config.USER_AGENT, "Accept-Language": "en-GB,en;q=0.8"},
+            headers={"User-Agent": config.USER_AGENT, "Accept": BROWSER_ACCEPT, "Accept-Language": "en-GB,en;q=0.8"},
             follow_redirects=True, timeout=20,
         )
         self._last = 0.0
         self._robots: RobotFileParser | None = None
         self._sitemap: list[str] | None = None
         self._llms: bool | None = None
+        self.robots_found: bool | None = None
+        self.robots_sitemaps: list[str] = []
+        self.refused = 0          # requests refused even after retries (rate limit / bot protection)
+        self.throttled = False    # the site has answered 429/503 at least once: skip optional requests
+        self.retry_after = 0.0    # longest Retry-After the site has sent
 
     def _wait(self):
         gap = self.delay - (time.monotonic() - self._last)
@@ -48,19 +65,57 @@ class Site:
             time.sleep(gap)
         self._last = time.monotonic()
 
-    def get(self, url: str, **kw) -> httpx.Response:
-        self._wait()
-        return self.client.get(url, **kw)
+    def _retry_wait(self, r: httpx.Response, attempt: int) -> float:
+        try:
+            ra = float(r.headers.get("retry-after", ""))
+        except ValueError:
+            ra = 0.0
+        self.retry_after = max(self.retry_after, ra)
+        return min(MAX_RETRY_WAIT, max(ra, 2.0 * (attempt + 1)))
+
+    def get(self, url: str, retries: int = 2, **kw) -> httpx.Response:
+        """GET with polite back-off: on 429/503 wait (Retry-After if given) and slow down for the rest of the crawl."""
+        for attempt in range(retries + 1):
+            self._wait()
+            r = self.client.get(url, **kw)
+            if r.status_code in RETRY_STATUSES:
+                self.throttled = True
+            if r.status_code not in RETRY_STATUSES or attempt == retries:
+                if r.status_code in RETRY_STATUSES:
+                    self.refused += 1
+                return r
+            self.delay = max(self.delay, SLOWDOWN_DELAY)  # the site asked us to slow down
+            time.sleep(self._retry_wait(r, attempt))
+        return r
 
     def head(self, url: str) -> int:
-        self._wait()
         try:
-            r = self.client.head(url, follow_redirects=False)
-            if r.status_code in (405, 501):
-                r = self.client.get(url, follow_redirects=False)
+            for attempt in range(2):
+                self._wait()
+                r = self.client.head(url, follow_redirects=False)
+                if r.status_code in (405, 501, 403):
+                    self._wait()
+                    r = self.client.get(url, follow_redirects=False)
+                if r.status_code not in RETRY_STATUSES:
+                    return r.status_code
+                self.throttled = True
+                self.delay = max(self.delay, SLOWDOWN_DELAY)
+                time.sleep(self._retry_wait(r, attempt))
             return r.status_code
         except httpx.HTTPError:
             return 599
+
+    def bot_status(self, bot: str) -> int | None:
+        """Status of the home page for an AI crawler's user agent (one request, no retries)."""
+        ua = aeo.BOT_USER_AGENTS.get(bot)
+        if not ua:
+            return None
+        self._wait()
+        try:
+            r = self.client.get(self.base + "/", headers={"User-Agent": ua}, follow_redirects=True)
+            return r.status_code
+        except httpx.HTTPError:
+            return None
 
     @property
     def robots(self) -> RobotFileParser:
@@ -68,7 +123,11 @@ class Site:
             self._robots = RobotFileParser()
             try:
                 r = self.get(self.base + "/robots.txt")
-                self._robots.parse(r.text.splitlines() if r.status_code == 200 else [])
+                ok = r.status_code == 200 and "<html" not in r.text[:500].lower()
+                self.robots_found = ok if r.status_code not in rules.UNCHECKED_STATUSES else None
+                lines = r.text.splitlines() if ok else []
+                self._robots.parse(lines)
+                self.robots_sitemaps = [l.split(":", 1)[1].strip() for l in lines if l.lower().startswith("sitemap:")]
             except httpx.HTTPError:
                 self._robots.parse([])
         return self._robots
@@ -79,13 +138,16 @@ class Site:
         if self._sitemap is None:
             urls: list[str] = []
             try:
-                todo = [self.base + "/sitemap.xml"]
+                _ = self.robots  # reads Sitemap: lines from robots.txt
+                todo = list(dict.fromkeys(self.robots_sitemaps + [self.base + "/sitemap.xml"]))
                 seen = set()
                 while todo and len(urls) < 5000 and len(seen) < 25:
                     sm = todo.pop(0)
                     seen.add(sm)
                     r = self.get(sm)
                     if r.status_code != 200:
+                        if not urls and len(seen) == 1 and sm.endswith("/sitemap.xml"):
+                            todo += [self.base + "/sitemap_index.xml", self.base + "/wp-sitemap.xml"]
                         continue
                     for loc in _locs(r.text):
                         if loc.endswith(".xml") or "sitemap" in urlparse(loc).path and ".xml" in loc:
@@ -137,29 +199,59 @@ def _robots_facts(f: PageFacts, robots: RobotFileParser) -> None:
     # If Googlebot itself is blocked, the AI-bot finding is noise; IDX-02 covers it.
     if f.robots_disallows_googlebot:
         f.robots_blocked_ai_search = []
+    if f.page_type == "home":
+        f.bot_access = {b: robots.can_fetch(b, f.final_url) for b in {**aeo.AI_SEARCH_CRAWLERS, **aeo.AI_TRAINING_CRAWLERS}}
+
+
+def _with_platform_fix(x: dict, platform: str) -> dict:
+    """Show Shopify steps only on Shopify, WordPress steps only on WordPress (fix_platform), never another platform's."""
+    x["fix_platform"] = rules.platform_fix(x, platform)
+    if platform != "shopify":
+        x["fix_shopify"] = ""
+    return x
 
 
 def _result(f: PageFacts, extra: list[rules.Finding] | None = None) -> dict:
-    findings = [x.as_dict() for x in rules.run_rules(f) + (extra or [])]
+    if f.status in rules.UNCHECKED_STATUSES:
+        return _unchecked(f)
+    findings = [_with_platform_fix(x.as_dict(), f.platform) for x in rules.run_rules(f) + (extra or [])]
     findings.sort(key=lambda x: (SEVERITY_ORDER[x["severity"]], x["rule"]))
+    aeo_own = [_with_platform_fix(x.as_dict(), f.platform) for x in aeo.run_aeo_rules(f)]
+    aeo_findings = aeo_own + [x for x in findings if x["rule"] in aeo.SHARED_RULES]
+    aeo_findings.sort(key=lambda x: (SEVERITY_ORDER[x["severity"]], x["rule"]))
     return {
         "url": f.final_url,
         "requested_url": f.url,
         "type": f.page_type,
         "status": f.status,
+        "checked": True,
         "score": rules.score(findings),
         "findings": findings,
+        "aeo_score": aeo.score(aeo_findings)["score"],
+        "aeo_findings": aeo_findings,
         "vitals": f.vitals,
         "summary": {
             "title": f.title, "meta_description": f.meta_description, "h1": f.h1s[0] if f.h1s else None,
             "word_count": f.word_count, "images": len(f.images), "internal_links": len(f.internal_links),
-            "has_product_data": bool(f.products), "is_shopify": f.is_shopify,
+            "has_product_data": bool(f.products), "is_shopify": f.is_shopify, "platform": f.platform,
+            "site_kind": f.site_kind,
         },
     }
 
 
+def _unchecked(f: PageFacts) -> dict:
+    why = "timed out or couldn't connect" if f.status == 599 else f"answered HTTP {f.status}"
+    return {
+        "url": f.final_url, "requested_url": f.url, "type": f.page_type, "status": f.status, "checked": False,
+        "score": None, "findings": [], "aeo_score": None, "aeo_findings": [], "vitals": None,
+        "note": f"Couldn't check this page: the server {why} (rate limit or bot protection), even after retrying. "
+                "It is left out of the scores.",
+        "summary": {"platform": f.platform, "site_kind": f.site_kind},
+    }
+
+
 def _apply_context(f: PageFacts, context: dict) -> None:
-    for key in ("competitor_descriptions", "ai_shelf_topics", "merchant_center", "vitals"):
+    for key in ("competitor_descriptions", "ai_shelf_topics", "merchant_center", "vitals", "site_kind"):
         if context.get(key) is not None:
             setattr(f, key, context[key])
 
@@ -189,6 +281,8 @@ def _fetch_facts(site: Site, url: str, *, check_links: bool, max_links: int) -> 
         return f
     f = extract(url, str(resp.url), resp.status_code, resp.text if "html" in resp.headers.get("content-type", "html") else "", dict(resp.headers))
     f.redirect_hops = len(resp.history)
+    if f.status in rules.UNCHECKED_STATUSES:
+        return f
     _robots_facts(f, site.robots)
     if f.canonicals:
         c = f.canonicals[0]
@@ -202,8 +296,28 @@ def _fetch_facts(site: Site, url: str, *, check_links: bool, max_links: int) -> 
     return f
 
 
+def _site_facts(site: Site, f: PageFacts, *, check_bots: bool) -> None:
+    """Facts that need extra requests: sitemap membership, and site-wide checks on the home page."""
+    if f.status in rules.UNCHECKED_STATUSES:
+        return
+    sm = site.sitemap
+    if sm and f.page_type in ("product", "collection"):
+        f.in_sitemap = f.final_url.split("?")[0].rstrip("/") in {u.rstrip("/") for u in sm}
+    if f.page_type == "home":
+        f.has_llms_txt = site.has_llms_txt
+        f.http_redirects_to_https = site.http_to_https()
+        f.has_robots_txt = site.robots_found
+        f.has_sitemap = bool(sm) or bool(site.robots_sitemaps) if site.robots_found is not None or sm else None
+        if check_bots and f.status == 200:
+            for bot in aeo.BOT_USER_AGENTS:
+                if f.bot_access.get(bot, True):
+                    code = site.bot_status(bot)
+                    if code is not None:
+                        f.bot_fetch[bot] = code
+
+
 def audit_page(url: str, *, check_links: bool = True, max_links: int = 15, with_vitals: bool = False,
-               site: Site | None = None, **context) -> dict:
+               check_bots: bool = False, site: Site | None = None, key_page: bool = False, **context) -> dict:
     """Fetch and audit one page."""
     own = site is None
     site = site or Site(url)
@@ -213,12 +327,9 @@ def audit_page(url: str, *, check_links: bool = True, max_links: int = 15, with_
         if pool:
             vit_future = pool.submit(vitals.fetch, url)
         f = _fetch_facts(site, url, check_links=check_links, max_links=max_links)
-        sm = site.sitemap
-        if sm and f.page_type in ("product", "collection"):
-            f.in_sitemap = f.final_url.split("?")[0].rstrip("/") in {u.rstrip("/") for u in sm}
-        if f.page_type == "home":
-            f.has_llms_txt = site.has_llms_txt
-            f.http_redirects_to_https = site.http_to_https()
+        f.key_page = key_page
+        _settle_type(f, context.get("site_kind"))
+        _site_facts(site, f, check_bots=check_bots)
         if vit_future:
             f.vitals = vit_future.result()
             pool.shutdown()
@@ -232,48 +343,199 @@ def audit_page(url: str, *, check_links: bool = True, max_links: int = 15, with_
             site.close()
 
 
+SHOP_URL = re.compile(r"/(products?|collections?|product-category|shop)/", re.I)
+
+
+def _settle_type(f: PageFacts, kind: str | None) -> None:
+    """On a site that isn't an online shop, a pricing or plans page with Product data is still a main page,
+    not a product page: shipping, barcodes and product-description rules don't apply to it."""
+    if kind:
+        f.site_kind = kind
+    if kind == "site" and f.page_type in ("product", "collection") and not SHOP_URL.search(urlparse(f.final_url).path + "/"):
+        f.page_type = "other"
+        f.key_page = True
+
+
+def _check_links(site: Site, checked: list[tuple[dict, PageFacts]], max_per_page: int) -> list[tuple[dict, PageFacts]]:
+    """Check internal links after every page has been read, within one budget, and stop if the site starts
+    rate-limiting (a refused link isn't broken; spending requests on links costs us the pages themselves)."""
+    cache: dict[str, int] = {}
+    budget = LINK_BUDGET
+    touched = []
+    for r, f in checked:
+        links = [l["href"] for l in f.internal_links if not any(s in l["href"] for s in SKIP_LINK_PARTS)][:max_per_page]
+        for href in links:
+            if href not in cache:
+                if budget <= 0 or site.throttled:
+                    break
+                budget -= 1
+                cache[href] = site.head(href)
+            f.link_statuses[href] = cache[href]
+        if f.link_statuses:
+            touched.append((r, f))
+    return touched
+
+
+# ---------------- choosing pages ----------------
+
+SHOP_PATH = re.compile(r"/(products?|shop|store|collections?|product-category)/", re.I)
+SKIP_PAGE = re.compile(
+    r"/(cart|checkout|account|login|log-in|signin|sign-in|signup|sign-up|register|wp-admin|wp-login|feed|tag|tags|author|"
+    r"category/uncategorized|search|privacy|cookie|cookies|terms|legal|gdpr|sitemap|cdn-cgi|wp-json)(/|$)|\.(pdf|jpe?g|png|gif|webp|svg|xml|zip)$|[?&](page|p)=", re.I)
+KEY_PAGE_WORDS = [  # (weight, words) -- which pages matter most for a business that isn't an online shop
+    (10, ("pricing", "prices", "plans", "fees", "packages", "membership")),
+    (9, ("services", "service", "what-we-do", "solutions", "treatments")),
+    (8, ("courses", "course", "classes", "tests", "exams", "programmes", "programs", "features", "products", "menu")),
+    (7, ("about", "about-us", "our-story", "who-we-are", "how-it-works")),
+    (6, ("faq", "faqs", "help", "support")),
+    (5, ("contact", "contact-us", "book", "booking", "locations", "areas")),
+]
+
+
+def is_shop(site: Site, home: PageFacts) -> bool:
+    """Does this site sell products online (so product and collection pages are the ones to audit)?"""
+    if home.platform in ("shopify", "woocommerce") or home.products:
+        return True
+    product_urls = [u for u in site.sitemap if "/products/" in urlparse(u).path or "/product/" in urlparse(u).path]
+    if product_urls:
+        return True
+    return any("Product" in t for t in home.json_ld_types) and any(SHOP_PATH.search(l["href"]) for l in home.internal_links)
+
+
 def pick_pages(site: Site, max_products: int = 1, max_collections: int = 1) -> list[str]:
     urls = site.sitemap
     products = [u for u in urls if "/products/" in urlparse(u).path][:max_products]
     collections = [u for u in urls if "/collections/" in urlparse(u).path and "/products/" not in u
-                   and not urlparse(u).path.rstrip("/").endswith("/all")][:max_collections]
+                   and not urlparse(u).path.rstrip("/").endswith(("/all", "/frontpage"))][:max_collections]  # Shopify defaults
+    if not products:
+        products = [u for u in urls if "/product/" in urlparse(u).path][:max_products]
+    if not collections:
+        collections = [u for u in urls if "/product-category/" in urlparse(u).path][:max_collections]
     return [site.base + "/"] + products + collections
 
 
-def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 1, max_collections: int = 1,
-               check_links: bool = True, with_vitals: bool = True, delay: float | None = None, **context) -> dict:
-    """Audit a store: home page, sample product and collection pages, and site-wide checks.
+def pick_key_pages(site: Site, home: PageFacts, max_pages: int = 5) -> list[str]:
+    """Main pages of a non-shop site: menu links first (what the owner thinks matters), then the sitemap.
+    Picks the best page for each kind (pricing, services, courses, about, FAQ, contact) and one article."""
+    host = urlparse(site.base).netloc.lower().removeprefix("www.")
+    menu = [l["href"] for l in home.internal_links]
+    candidates = list(dict.fromkeys(menu + site.sitemap[:500]))
+    scored = []
+    for i, u in enumerate(candidates):
+        p = urlparse(u)
+        if p.netloc.lower().removeprefix("www.") != host or SKIP_PAGE.search(u) or p.path.rstrip("/") in ("", "/") or p.fragment:
+            continue
+        parts = [x for x in p.path.lower().strip("/").split("/") if x]
+        if len(parts) > 2:
+            continue
+        best = 0
+        for weight, words in KEY_PAGE_WORDS:
+            if any(w == part or part.startswith(w + "-") or part.endswith("-" + w) for part in parts for w in words):
+                best = max(best, weight)
+        in_menu = u in menu
+        if best or (in_menu and len(parts) == 1):
+            scored.append((best + (2 if in_menu else 0), -i, u, best))
+    scored.sort(reverse=True)
+    chosen, kinds = [], set()
+    for _s, _i, u, kind in scored:
+        if kind in kinds and kind:
+            continue
+        kinds.add(kind)
+        chosen.append(u)
+        if len(chosen) >= max_pages - 1:
+            break
+    article = next((u for u in site.sitemap if ARTICLE_LIKE.search(urlparse(u).path) and u not in chosen), None)
+    if article:
+        chosen.append(article)
+    return [site.base + "/"] + chosen[:max_pages]
 
-    Returns {url, rule_version, score, grade, category_scores, counts, pages, top_issues, vitals, rules_checked}.
+
+ARTICLE_LIKE = re.compile(r"/(blog|news|guides?|articles?|posts?|insights|resources|learn)/[^/]+/?$", re.I)
+
+
+def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 1, max_collections: int = 1,
+               max_pages: int = 5, check_links: bool = True, with_vitals: bool = True, check_bots: bool = False,
+               delay: float | None = None, **context) -> dict:
+    """Audit a site: home page, then either sample product and collection pages (shops) or the main pages
+    (services, pricing, courses, about, contact and one article) for other businesses.
+
+    Returns {url, rule_version, site_kind, platform, score, grade, category_scores, counts, pages, top_issues,
+    findings, aeo, vitals, rules_checked, unchecked_pages}.
     `context` may carry competitor_descriptions, ai_shelf_topics, merchant_center.
     """
     site = Site(url, delay=delay)
     try:
-        targets = pages or pick_pages(site, max_products, max_collections)
+        home_url = site.base + "/"
+        home_facts = _fetch_facts(site, home_url, check_links=False, max_links=0)
+        kind = context.pop("site_kind", None) or ("shop" if is_shop(site, home_facts) else "site")
+        if pages:
+            targets = pages
+        elif kind == "shop":
+            targets = pick_pages(site, max_products, max_collections)
+        else:
+            targets = pick_key_pages(site, home_facts, max_pages=max_pages)
+        key_pages = set(targets[1:]) if kind == "site" and not pages else set()
+
         vit = {}
         pool = ThreadPoolExecutor(max_workers=2)
         if with_vitals:
-            for t in targets[:2]:  # home + first product: the pages that matter most for speed
+            for t in targets[:2]:  # home + first product/main page: the pages that matter most for speed
                 vit[t] = pool.submit(vitals.fetch, t)
         results = []
         for t in targets:
-            r = audit_page(t, check_links=check_links, site=site, **context)
-            if t in vit:
+            if t == home_url and home_facts is not None:
+                f = home_facts
+                home_facts = None
+                f.site_kind = kind
+                _settle_type(f, kind)
+                _site_facts(site, f, check_bots=check_bots)
+                _apply_context(f, context)
+                r = _result(f)
+                r["_facts"] = f
+            else:
+                r = audit_page(t, check_links=False, site=site, key_page=t in key_pages, site_kind=kind, **context)
+            if t in vit and r.get("checked"):
                 r["_facts"].vitals = vit[t].result()
                 r.update(_result(r["_facts"]))
             results.append(r)
-        pool.shutdown()
+        pool.shutdown(wait=False, cancel_futures=True)
+
+        # One more try, after a pause, at pages the site refused with a rate limit.
+        refused = [i for i, r in enumerate(results) if not r.get("checked") and r["status"] in RETRY_STATUSES]
+        if refused:
+            time.sleep(min(MAX_RETRY_LATER, max(RETRY_LATER, site.retry_after)) if RETRY_LATER else 0)
+            site.throttled = False
+            for i in refused:
+                t = results[i]["requested_url"]
+                results[i] = audit_page(t, check_links=False, site=site, key_page=t in key_pages, site_kind=kind, **context)
+
+        # A shop whose sample product page was refused: try up to two other products from the sitemap, so
+        # product checks (Product data, prices) aren't silently missing from the score.
+        if kind == "shop" and not pages and not any(r.get("checked") and r["type"] == "product" for r in results):
+            tried = {r["requested_url"] for r in results}
+            spare = [u for u in site.sitemap if ("/products/" in u or "/product/" in u) and u not in tried][:2]
+            for u in spare:
+                r = audit_page(u, check_links=False, site=site, site_kind=kind, **context)
+                results.append(r)
+                if r.get("checked"):
+                    break
 
         facts = [r.pop("_facts") for r in results]
-        for page_url, finding in rules.site_rules(facts):
-            for r in results:
+        checked = [(r, f) for r, f in zip(results, facts) if r.get("checked")]
+        if check_links:
+            for r, f in _check_links(site, checked, max_per_page=10):
+                r.update(_result(f))
+        for r, f in zip(results, facts):
+            r.setdefault("summary", {})["platform"] = next((x.platform for x in facts if x.status == 200), f.platform)
+        for page_url, finding in rules.site_rules([f for _r, f in checked]):
+            for r, f in checked:
                 if r["url"] == page_url:
-                    r["findings"].append(finding.as_dict())
+                    r["findings"].append(_with_platform_fix(finding.as_dict(), f.platform))
                     r["score"] = rules.score(r["findings"])
 
         all_findings = []
         seen = set()
-        for r in results:
+        for r, _f in checked:
             for x in r["findings"]:
                 key = (x["rule"], x["title"])
                 if key not in seen:
@@ -283,23 +545,37 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
 
         category_scores = {}
         for code, name in rules.CATEGORIES.items():
+            if code == "ECO" and kind == "site":
+                continue
             cat = [x for x in all_findings if x["category"] == name]
             category_scores[name] = rules.score(cat)
 
-        overall = round(sum(r["score"] for r in results) / len(results)) if results else 0
+        overall = round(sum(r["score"] for r, _f in checked) / len(checked)) if checked else 0
         counts = {s: sum(1 for x in all_findings if x["severity"] == s) for s in SEVERITY_ORDER}
+        platform = next((f.platform for f in facts if f.status == 200), "other")
+        unchecked = [{"url": r["url"], "status": r["status"], "type": r["type"], "note": r.get("note")} for r in results if not r.get("checked")]
+        missing_types = sorted({u["type"] for u in unchecked} - {r["type"] for r, _f in checked})
+        partial = bool(missing_types) or not checked
         return {
             "url": site.base,
             "rule_version": rules.RULE_VERSION,
+            "site_kind": kind,
+            "platform": platform,
             "score": overall,
             "grade": grade(overall),
+            # partial: a kind of page (e.g. every product page) couldn't be read, so its checks aren't in the score
+            "partial": partial,
+            "missing_page_types": missing_types,
             "category_scores": category_scores,
             "counts": counts,
             "pages": results,
             "top_issues": [x for x in all_findings if x["severity"] in (rules.CRITICAL, rules.WARNING)][:10],
             "findings": all_findings,
-            "vitals": next((r["vitals"] for r in results if r.get("vitals")), None),
+            "aeo": aeo.summarise([r for r, _f in checked], [f for _r, f in checked]),
+            "vitals": next((r["vitals"] for r, _f in checked if r.get("vitals")), None),
             "rules_checked": len(rules.IMPLEMENTED),
+            "unchecked_pages": unchecked,
+            "checked": bool(checked),
         }
     finally:
         site.close()

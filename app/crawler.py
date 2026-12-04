@@ -214,6 +214,7 @@ def parse_page(html: str, url: str, kind: str) -> dict:
                 offers = [v.get("offers") for v in p["hasVariant"] if isinstance(v, dict)]
                 offers = [o for sub in offers for o in (sub if isinstance(sub, list) else [sub])]
             price, currency, availability = _price_from_offers(offers)
+        price_source = "product_data" if price is not None else None
         if price is None:
             raw = _meta(soup, property="og:price:amount") or _meta(soup, property="product:price:amount")
             if raw:
@@ -221,6 +222,7 @@ def parse_page(html: str, url: str, kind: str) -> dict:
                     price = float(raw.replace(",", ""))
                 except ValueError:
                     price = None
+            price_source = "social_tags" if price is not None else None
             currency = currency or _meta(soup, property="og:price:currency") or _meta(
                 soup, property="product:price:currency"
             )
@@ -231,6 +233,7 @@ def parse_page(html: str, url: str, kind: str) -> dict:
                 "price": price,
                 "currency": currency,
                 "availability": availability,
+                "price_source": price_source,
             }
         )
     snap.update(page_extras(soup, kind, snap.get("price")))
@@ -283,6 +286,9 @@ def crawl_competitor(
     return pages
 
 
+MIN_PRICES_FOR_TYPICAL = 3
+
+
 def site_profile(base_url: str, limit: int = 8, delay: float | None = None) -> dict:
     """Quick look at a store for the analysis screen: home page SEO plus a sample of products."""
     pages = crawl_competitor(base_url, limit=limit, delay=delay)
@@ -305,8 +311,10 @@ def site_profile(base_url: str, limit: int = 8, delay: float | None = None) -> d
         "promo": home.get("promo"),
         "price_low": prices[0] if prices else None,
         "price_high": prices[-1] if prices else None,
-        "price_median": prices[len(prices) // 2] if prices else None,
+        # One or two products say little about a shop's prices: only give a typical price from 3 or more.
+        "price_median": prices[len(prices) // 2] if len(prices) >= MIN_PRICES_FOR_TYPICAL else None,
         "currency": currency,
-        "products_with_price_data": sum(1 for p in products if p.get("price") is not None),
+        # Google Search and Shopping read prices from Product structured data, not from og:price social tags.
+        "products_with_price_data": sum(1 for p in products if p.get("price") is not None and p.get("price_source") != "social_tags"),
         "products_checked": len(products),
     }

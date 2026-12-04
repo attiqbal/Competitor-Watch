@@ -1,5 +1,5 @@
 {
- "rule_version": "2026.12.2",
+ "rule_version": "2026.12.3",
  "rules": [
   {
    "id": "AIR-01",
@@ -25,7 +25,7 @@
   {
    "id": "AIR-04",
    "category": "AI readiness",
-   "severity": "tip",
+   "severity": "info",
    "check": "llms",
    "needs": "fetch"
   },
@@ -303,6 +303,20 @@
    "needs": "page html"
   },
   {
+   "id": "IDX-13",
+   "category": "Indexability",
+   "severity": "tip",
+   "check": "uncrawlable links",
+   "needs": "page html"
+  },
+  {
+   "id": "IDX-14",
+   "category": "Indexability",
+   "severity": "warning/tip",
+   "check": "no sitemap",
+   "needs": "sitemap"
+  },
+  {
    "id": "IMG-01",
    "category": "Images",
    "severity": "warning",
@@ -335,6 +349,13 @@
    "category": "Images",
    "severity": "warning",
    "check": "lazy hero",
+   "needs": "page html"
+  },
+  {
+   "id": "IMG-06",
+   "category": "Images",
+   "severity": "tip",
+   "check": "filename alt",
    "needs": "page html"
   },
   {
@@ -441,6 +462,13 @@
    "severity": "critical",
    "check": "not https",
    "needs": "page html"
+  },
+  {
+   "id": "TEC-08",
+   "category": "Technical",
+   "severity": "tip",
+   "check": "robots missing",
+   "needs": "robots.txt"
   }
  ]
 }
