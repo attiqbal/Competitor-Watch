@@ -205,6 +205,7 @@
     return {
       blocks,
       rawProducts,
+      items: nodes.filter((n) => n["@source"] !== "microdata").slice(0, 60).map((n) => trimNode(n, 0)),
       jsonLdErrors: blocks.filter((b) => !b.ok).length,
       hasFaqSchema: all("FAQPage").length > 0 || all("QAPage").length > 0,
       types: [...new Set(nodes.flatMap(typesOf))],
@@ -390,6 +391,101 @@
       reviews_visible: /\b\d+(\.\d)?\s*(out of 5|stars?)\b|\b\d+\s+reviews?\b/.test(low),
       has_faq_text: low.includes("frequently asked") || /\bfaqs?\b/.test(low),
       twitter_card: (doc.querySelector('meta[name="twitter:card" i]') || { getAttribute: () => null }).getAttribute("content"),
+      ...fullAuditFacts(doc, url, u, sd),
+    };
+  }
+
+  // ---- Fuller-audit facts (Dec 2026), mirroring _more_facts() in app/seo/facts.py ----
+  const HIDDEN_SEL = '[hidden],[aria-hidden="true"],[role="dialog"],dialog,details';
+  const HIDDEN_CLASS = /(^|[-_ ])(modal|drawer|popup|cookie|mega-?menu|dropdown)([-_ ]|$)/i;
+  function hiddenCtx(el) {
+    if (el.closest(HIDDEN_SEL)) return true;
+    for (let p = el; p && p.nodeType === 1; p = p.parentElement) {
+      const st = (p.getAttribute("style") || "").replace(/\s/g, "").toLowerCase();
+      if (st.includes("display:none") || HIDDEN_CLASS.test(typeof p.className === "string" ? p.className : "")) return true;
+    }
+    return false;
+  }
+  function accName(el) {
+    if (clean(el.textContent)) return true;
+    if ((el.getAttribute("aria-label") || "").trim() || (el.getAttribute("title") || "").trim() || el.getAttribute("aria-labelledby")) return true;
+    const img = el.querySelector("img[alt]");
+    if (img && img.getAttribute("alt").trim()) return true;
+    const t = el.querySelector("title");
+    return !!(t && clean(t.textContent));
+  }
+  const ANALYTICS = {
+    "Google Analytics": ["googletagmanager.com/gtag/js", "google-analytics.com/analytics.js", "gtag('config'", 'gtag("config"'],
+    "Google Tag Manager": ["googletagmanager.com/gtm.js", "GTM-"],
+    "Shopify analytics": ["trekkie", "monorail-edge.shopifysvc.com"],
+    "Plausible": ["plausible.io/js"], "Fathom": ["cdn.usefathom.com"], "Matomo": ["matomo.js", "piwik.js"],
+    "Microsoft Clarity": ["clarity.ms/tag"], "Hotjar": ["static.hotjar.com"], "Meta Pixel": ["connect.facebook.net", "fbq('init'"],
+  };
+  const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+  const POSTCODE_RE = /\b[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}\b|\b\d{5}(?:-\d{4})?,?\s+(?:USA|United States)\b/;
+  function fullAuditFacts(doc, url, u, sd) {
+    const vp = doc.querySelector('meta[name="viewport" i]');
+    const vpc = vp ? (vp.getAttribute("content") || "").toLowerCase().replace(/\s/g, "") : "";
+    const ms = vpc.match(/maximum-scale=([\d.]+)/);
+    const mr = doc.querySelector('meta[http-equiv="refresh" i]');
+    const html = doc.documentElement ? doc.documentElement.outerHTML : "";
+    const bodyText = clean(doc.body ? doc.body.textContent : "");
+    const scriptsHtml = [...doc.querySelectorAll("script")].map((s) => (s.getAttribute("src") || "") + " " + (s.textContent || "").slice(0, 3000)).join(" ");
+    const host = u ? u.host.toLowerCase().replace(/^www\./, "") : "";
+    let internalNofollow = 0, linkCount = 0, unnamedLinks = 0;
+    const httpInternal = [];
+    doc.querySelectorAll("a[href]").forEach((a) => {
+      linkCount++;
+      if (!hiddenCtx(a) && !accName(a)) unnamedLinks++;
+      const abs = absUrl((a.getAttribute("href") || "").trim(), url);
+      let p; try { p = new URL(abs); } catch (e) { return; }
+      if (p.host.toLowerCase().replace(/^www\./, "") !== host) return;
+      if ((a.getAttribute("rel") || "").toLowerCase().split(/\s+/).includes("nofollow")) internalNofollow++;
+      if (u && u.protocol === "https:" && p.protocol === "http:" && httpInternal.length < 10) httpInternal.push(abs);
+    });
+    const ids = {};
+    doc.querySelectorAll("[id]").forEach((el) => { const i = el.getAttribute("id"); ids[i] = (ids[i] || 0) + 1; });
+    let unlabelled = 0;
+    doc.querySelectorAll("input, select, textarea").forEach((inp) => {
+      const t = (inp.getAttribute("type") || "text").toLowerCase();
+      if (["hidden", "submit", "button", "reset", "image"].includes(t) || hiddenCtx(inp)) return;
+      const id = inp.getAttribute("id");
+      const ok = (id && doc.querySelector(`label[for="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id}"]`)) || inp.closest("label") ||
+        (inp.getAttribute("aria-label") || "").trim() || inp.getAttribute("aria-labelledby") || (inp.getAttribute("title") || "").trim() || (inp.getAttribute("placeholder") || "").trim();
+      if (!ok) unlabelled++;
+    });
+    let unnamedButtons = 0;
+    doc.querySelectorAll("button").forEach((b) => { if (!hiddenCtx(b) && !accName(b)) unnamedButtons++; });
+    const items = (sd && sd.items) || [];
+    return {
+      has_doctype: !!doc.doctype,
+      charset_meta: !!doc.querySelector("meta[charset]") || !!doc.querySelector('meta[http-equiv="content-type" i][content*="charset" i]'),
+      meta_refresh: mr ? (mr.getAttribute("content") || "").trim() : null,
+      viewport_content: vpc,
+      zoom_disabled: vpc.includes("user-scalable=no") || vpc.includes("user-scalable=0") || (ms ? parseFloat(ms[1] || 0) < 2 : false),
+      meta_description_count: doc.querySelectorAll('meta[name="description" i]').length,
+      iframes: doc.querySelectorAll("iframe").length,
+      iframes_without_title: [...doc.querySelectorAll("iframe")].filter((x) => !(x.getAttribute("title") || x.getAttribute("aria-label") || "").trim() && !hiddenCtx(x)).length,
+      frames: !!doc.querySelector("frameset, frame"),
+      plugins: doc.querySelectorAll("object, embed, applet").length,
+      deprecated_tags: [...new Set([...doc.querySelectorAll("font, center, marquee, blink, big, strike, tt, frameset, applet")].map((e) => e.tagName.toLowerCase()))].sort(),
+      body_text_bytes: new TextEncoder().encode(bodyText).length,
+      dom_bytes: new TextEncoder().encode(html).length,
+      link_count: linkCount,
+      internal_nofollow: internalNofollow,
+      http_internal_links: httpInternal,
+      scripts: [...doc.querySelectorAll("script[src]")].slice(0, 80).map((s) => absUrl(s.getAttribute("src"), url)),
+      stylesheets: [...doc.querySelectorAll("link[href]")].filter((l) => (l.getAttribute("rel") || "").toLowerCase().split(/\s+/).includes("stylesheet")).slice(0, 80).map((l) => absUrl(l.getAttribute("href"), url)),
+      inline_emails: [...new Set(bodyText.match(EMAIL_RE) || [])].sort().slice(0, 5),
+      analytics: Object.keys(ANALYTICS).filter((k) => ANALYTICS[k].some((m) => scriptsHtml.includes(m))),
+      duplicate_ids: Object.keys(ids).filter((k) => ids[k] > 1).sort().slice(0, 10),
+      positive_tabindex: [...doc.querySelectorAll("[tabindex]")].filter((el) => /^\+?\d+$/.test((el.getAttribute("tabindex") || "").trim()) && parseInt(el.getAttribute("tabindex"), 10) > 0).length,
+      inputs_without_label: unlabelled,
+      buttons_without_name: unnamedButtons,
+      links_without_name: unnamedLinks,
+      has_address: POSTCODE_RE.test(bodyText) || items.some((it) => it && it.address),
+      json_ld_items: items,
+      h1_count: [...doc.querySelectorAll("h1")].filter((h) => clean(h.textContent) && !hiddenCtx(h)).length,
     };
   }
 
@@ -653,7 +749,13 @@
     try {
       const r = await fetch(url, { credentials: "omit", redirect: "follow", signal: ctl && ctl.signal, cache: "no-store" });
       const body = r.ok ? (await r.text()).slice(0, 200000) : "";
-      return { status: r.status, ok: r.ok, url: r.url, redirected: r.redirected, text: body, type: r.headers.get("content-type") || "", xRobots: r.headers.get("x-robots-tag") };
+      const headers = {};
+      for (const k of ["strict-transport-security", "content-security-policy", "x-content-type-options", "x-frame-options", "referrer-policy",
+        "permissions-policy", "content-encoding", "cache-control", "content-type", "server", "x-powered-by"]) {
+        const v = r.headers.get(k);
+        if (v != null) headers[k] = v;
+      }
+      return { status: r.status, ok: r.ok, url: r.url, redirected: r.redirected, text: body, type: r.headers.get("content-type") || "", xRobots: r.headers.get("x-robots-tag"), headers };
     } catch (e) {
       return { status: 0, ok: false, error: String(e.message || e) };
     } finally {
@@ -695,7 +797,8 @@
     ]);
     const isText = (r) => r.ok && !/text\/html/i.test(r.type) && !/^\s*<(!doctype|html)/i.test(r.text);
     return {
-      http: { status: self.status, redirected: !!self.redirected, finalUrl: self.url || null, xRobots: self.xRobots || null, error: self.error || null },
+      http: { status: self.status, redirected: !!self.redirected, finalUrl: self.url || null, xRobots: self.xRobots || null, error: self.error || null,
+        headers: self.headers || null, contentType: self.type || "" },
       raw: self.ok ? rawHtmlFacts(self.text, pageUrl) : null,
       robotsTxt: isText(robots) ? { found: true, text: robots.text.slice(0, 60000) } : { found: false, status: robots.status },
       llmsTxt: isText(llms) ? { found: true, bytes: llms.text.length, firstLine: clean(llms.text.split("\n")[0]).slice(0, 120) } : { found: false, status: llms.status },

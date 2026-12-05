@@ -603,8 +603,8 @@ def _more_facts(f: PageFacts, soup, html: str, headers: dict, base) -> None:
         if kind in ("hidden", "submit", "button", "reset", "image") or _context(inp)[0]:
             continue
         if inp.get("id") in labelled or inp.find_parent("label") or (inp.get("aria-label") or "").strip() \
-                or inp.get("aria-labelledby") or (inp.get("title") or "").strip():
-            continue
+                or inp.get("aria-labelledby") or (inp.get("title") or "").strip() or (inp.get("placeholder") or "").strip():
+            continue  # placeholder is the last-resort accessible name (HTML-AAM), which axe/Lighthouse accept too
         f.inputs_without_label += 1
     for b in soup.find_all("button"):
         if not _context(b)[0] and not _accessible_name(b):
