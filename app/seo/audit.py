@@ -17,13 +17,13 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
-from urllib.robotparser import RobotFileParser
 import xml.etree.ElementTree as ET
 
 import httpx
 
 from app import config, fetch
-from app.seo import aeo, rules, vitals
+from app.seo.robots import GoogleRobots
+from app.seo import aeo, crawl as crawler, rules, scoring, site_checks, vitals
 from app.seo.facts import PageFacts, extract, page_type_of
 
 log = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ class Site:
         self.delay = config.CRAWL_DELAY_SECONDS if delay is None else delay
         # Named bot, signed where the store owner allowed it, paced per host (app/fetch.py).
         self.client = client or fetch.make_client(accept=BROWSER_ACCEPT)
-        self._robots: RobotFileParser | None = None
+        self._robots: GoogleRobots | None = None
         self._sitemap: list[str] | None = None
         self._llms: bool | None = None
         self.robots_found: bool | None = None
@@ -97,9 +97,9 @@ class Site:
             return None
 
     @property
-    def robots(self) -> RobotFileParser:
+    def robots(self) -> GoogleRobots:
         if self._robots is None:
-            self._robots = RobotFileParser()
+            self._robots = GoogleRobots()
             try:
                 r = self.get(self.base + "/robots.txt")
                 ok = r.status_code == 200 and "<html" not in r.text[:500].lower()
@@ -170,7 +170,7 @@ def _locs(xml_text: str) -> list[str]:
     return [el.text.strip() for el in root.iter() if el.tag.endswith("loc") and el.text]
 
 
-def _robots_facts(f: PageFacts, robots: RobotFileParser) -> None:
+def _robots_facts(f: PageFacts, robots: GoogleRobots) -> None:
     f.robots_disallows_googlebot = not robots.can_fetch("Googlebot", f.final_url)
     f.robots_blocked_ai_search = [b for b in rules.AI_SEARCH_BOTS if not robots.can_fetch(b, f.final_url)]
     f.robots_blocked_ai_training = [b for b in rules.AI_TRAINING_BOTS if not robots.can_fetch(b, f.final_url)]
@@ -192,6 +192,8 @@ def _with_platform_fix(x: dict, platform: str) -> dict:
 def _result(f: PageFacts, extra: list[rules.Finding] | None = None) -> dict:
     if f.status in rules.UNCHECKED_STATUSES:
         return _unchecked(f)
+    if f.vitals and f.lighthouse is None:
+        f.lighthouse = f.vitals.get("lighthouse")
     findings = [_with_platform_fix(x.as_dict(), f.platform) for x in rules.run_rules(f) + (extra or [])]
     findings.sort(key=lambda x: (SEVERITY_ORDER[x["severity"]], x["rule"]))
     aeo_own = [_with_platform_fix(x.as_dict(), f.platform) for x in aeo.run_aeo_rules(f)]
@@ -241,7 +243,7 @@ def audit_html(url: str, html: str, status: int = 200, headers: dict | None = No
     """Audit HTML you already have. No network. Page-level rules only (plus robots if given)."""
     f = extract(url, url, status, html, headers)
     if robots_txt is not None:
-        rp = RobotFileParser()
+        rp = GoogleRobots()
         rp.parse(robots_txt.splitlines())
         _robots_facts(f, rp)
     _apply_context(f, context)
@@ -259,6 +261,10 @@ def _fetch_facts(site: Site, url: str, *, check_links: bool, max_links: int) -> 
         return f
     f = extract(url, str(resp.url), resp.status_code, resp.text if "html" in resp.headers.get("content-type", "html") else "", dict(resp.headers))
     f.redirect_hops = len(resp.history)
+    try:
+        f.response_ms = int(resp.elapsed.total_seconds() * 1000)
+    except RuntimeError:
+        pass
     if f.status in rules.UNCHECKED_STATUSES:
         return f
     _robots_facts(f, site.robots)
@@ -466,19 +472,33 @@ ARTICLE_LIKE = re.compile(r"/(blog|news|guides?|articles?|posts?|insights|resour
 
 def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 1, max_collections: int = 1,
                max_pages: int = 5, check_links: bool = True, with_vitals: bool = True, check_bots: bool = False,
-               delay: float | None = None, **context) -> dict:
+               delay: float | None = None, crawl: bool = False, max_crawl_pages: int | None = None,
+               crawl_seconds: float = 900, run_site_checks: bool = True, with_backlinks: bool = False, **context) -> dict:
     """Audit a site: home page, then either sample product and collection pages (shops) or the main pages
     (services, pricing, courses, about, contact and one article) for other businesses.
 
-    Returns {url, rule_version, site_kind, platform, score, grade, category_scores, counts, pages, top_issues,
-    findings, aeo, vitals, rules_checked, unchecked_pages}.
-    `context` may carry competitor_descriptions, ai_shelf_topics, merchant_center.
+    crawl=True adds a full-site crawl (app/seo/crawl.py, capped by max_crawl_pages / SEO_CRAWL_MAX_PAGES and crawl_seconds).
+    run_site_checks adds certificate, www, soft-404, robots.txt/sitemap, e-mail DNS and domain-age checks.
+    Backlinks come from context["backlinks"] (the competitor report already fetched them) or, with with_backlinks, one
+    DataForSEO call.
+
+    Returns {url, rule_version, site_kind, platform, score, grade, partial, coverage, category_scores, counts, pages,
+    crawl, site_checks, backlinks, top_issues, findings, aeo, vitals, lighthouse, rules_checked, unchecked_pages}.
+    `context` may carry competitor_descriptions, ai_shelf_topics, merchant_center, backlinks, competitor_refdomains.
     """
     site = Site(url, delay=delay)
     try:
         home_url = site.base + "/"
         home_facts = _fetch_facts(site, home_url, check_links=False, max_links=0)
         home_source = None
+        moved = urlparse(home_facts.final_url)
+        if home_facts.status == 200 and moved.netloc and (moved.scheme, moved.netloc.lower()) != tuple(urlparse(site.base)[:2]) \
+                and moved.netloc.lower().removeprefix("www.") == urlparse(site.base).netloc.lower().removeprefix("www."):
+            # example.com redirects to www.example.com (or http to https): audit the address the site actually uses,
+            # so the crawl, sitemap and www check work on the main host, not the one that was typed.
+            site.base = f"{moved.scheme}://{moved.netloc}"
+            home_url = site.base + "/"
+            home_facts.url = home_url
         if home_facts.status in RETRY_STATUSES and _fallback_on():
             # The home page decides what kind of site this is and which pages to check: get it now.
             got = _fallback(site, home_url)
@@ -496,10 +516,11 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
         key_pages = set(targets[1:]) if kind == "site" and not pages else set()
 
         vit = {}
+        speed_how: dict[str, str] = {}
         pool = ThreadPoolExecutor(max_workers=2)
         if with_vitals:
             for t in targets[:2]:  # home + first product/main page: the pages that matter most for speed
-                vit[t] = pool.submit(vitals.fetch, t)
+                vit[t] = pool.submit(vitals.measure, t, local=False)
         results = []
         for t in targets:
             if t == home_url and home_facts is not None:
@@ -516,7 +537,7 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
             else:
                 r = audit_page(t, check_links=False, site=site, key_page=t in key_pages, site_kind=kind, **context)
             if t in vit and r.get("checked"):
-                r["_facts"].vitals = vit[t].result()
+                r["_facts"].vitals, speed_how[t] = vit[t].result()
                 r.update(_result(r["_facts"]))
             results.append(r)
         pool.shutdown(wait=False, cancel_futures=True)
@@ -532,7 +553,7 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
                     results[i] = _borrowed_page(site, t, got, key_page=t in key_pages, site_kind=kind, **context)
                     if t in vit and not vit[t].cancelled():  # Google's speed data doesn't depend on our crawler
                         try:
-                            results[i]["_facts"].vitals = vit[t].result()
+                            results[i]["_facts"].vitals, speed_how[t] = vit[t].result()
                             results[i].update(_result(results[i]["_facts"]))
                         except Exception:  # noqa: BLE001
                             pass
@@ -562,58 +583,144 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
 
         facts = [r.pop("_facts") for r in results]
         checked = [(r, f) for r, f in zip(results, facts) if r.get("checked")]
-        if check_links:
+        platform = next((f.platform for f in facts if f.status == 200), "other")
+
+        # Google's PageSpeed couldn't measure: run Lighthouse here, one page at a time and before the crawl starts,
+        # so nothing else competes for the machine while it simulates a phone.
+        if with_vitals and vitals.lighthouse_cmd() is not None:
+            for r, f in checked:
+                if r["requested_url"] in vit and f.vitals is None and config.env("SEO_OUTSIDE_CHECKS", "1") != "0":
+                    got = vitals.run_local_lighthouse(r["requested_url"])
+                    if got:
+                        f.vitals, speed_how[r["requested_url"]] = got, "Lighthouse on this machine"
+                        f.lighthouse = None
+                        r.update(_result(f))
+
+        # Full-site crawl: every page found by links and the sitemap, through every page rule.
+        crawl_res = None
+        crawled_extra: list[PageFacts] = []
+        if crawl:
+            crawl_res = crawler.crawl(site, max_pages=max_crawl_pages, seconds=crawl_seconds,
+                                      known={r["requested_url"]: f for r, f in checked})
+            sample_urls = {crawler.normalise(f.final_url) for _r, f in checked} | {crawler.normalise(r["requested_url"]) for r, _f in checked}
+            for node in crawl_res.pages:
+                if crawler.normalise(node.url) in sample_urls or crawler.normalise(node.facts.final_url) in sample_urls:
+                    continue
+                f = node.facts
+                _robots_facts(f, site.robots)
+                _settle_type(f, kind)
+                f.platform = platform if f.platform == "other" else f.platform
+                if site.sitemap:
+                    f.in_sitemap = node.in_sitemap if f.page_type in ("product", "collection") else None
+                crawled_extra.append(f)
+            # every internal link's status is now known from the crawl
+            for f in [f for _r, f in checked] + crawled_extra:
+                for l in f.internal_links:
+                    n = crawl_res.nodes.get(crawler.normalise(l["href"]))
+                    if n is not None and n.status not in (None, 0) and not n.refused:
+                        f.link_statuses[l["href"]] = 301 if n.hops else n.status
+            for r, f in checked:
+                r.update(_result(f))
+        elif check_links:
             for r, f in _check_links(site, checked, max_per_page=10):
                 r.update(_result(f))
         for r, f in zip(results, facts):
-            r.setdefault("summary", {})["platform"] = next((x.platform for x in facts if x.status == 200), f.platform)
-        for page_url, finding in rules.site_rules([f for _r, f in checked]):
+            r.setdefault("summary", {})["platform"] = platform
+        for page_url, finding in rules.site_rules([f for _r, f in checked] + crawled_extra):
             for r, f in checked:
                 if r["url"] == page_url:
                     r["findings"].append(_with_platform_fix(finding.as_dict(), f.platform))
                     r["score"] = rules.score(r["findings"])
+        extra_results = []
+        site_dupes = {}
+        for page_url, finding in rules.site_rules([f for _r, f in checked] + crawled_extra):
+            site_dupes.setdefault(page_url, []).append(_with_platform_fix(finding.as_dict(), platform))
+        sample_set = {r["url"] for r, _f in checked}
+        for f in crawled_extra:
+            r = _result(f)
+            if f.final_url in site_dupes and f.final_url not in sample_set:
+                r["findings"] += site_dupes[f.final_url]
+                r["score"] = rules.score(r["findings"])
+            extra_results.append(r)
 
-        all_findings = []
-        seen = set()
-        for r, _f in checked:
-            for x in r["findings"]:
-                key = (x["rule"], x["title"])
-                if key not in seen:
-                    seen.add(key)
-                    all_findings.append({**x, "url": r["url"], "page_type": r["type"]})
-        all_findings.sort(key=lambda x: (SEVERITY_ORDER[x["severity"]], x["rule"]))
+        # Site-wide checks (certificate, www, soft 404s, robots.txt, sitemap, e-mail DNS, domain age) and authority
+        site_facts = site_checks.gather(site, home_url) if run_site_checks else None
+        site_level = [x.as_dict() for x in site_checks.findings(site_facts)] if site_facts else []
+        resources = None
+        if crawl_res is not None:
+            brand = next((f.site_name for _r, f in checked if f.site_name), "") or ""
+            site_level += [x.as_dict() for x in crawler.findings(crawl_res, brand)]
+            resources = crawler.check_resources(site, [f for _r, f in checked] + crawled_extra)
+            site_level += [x.as_dict() for x in crawler.resource_findings(resources)]
+        backlinks = context.get("backlinks")
+        backlinks_reason = ""
+        if backlinks is None and with_backlinks:
+            backlinks, backlinks_reason = _fetch_backlinks(site.base)
+        elif backlinks is None:
+            backlinks_reason = "backlink lookup wasn't requested for this audit"
+        site_level += [x.as_dict() for x in scoring.authority_findings(backlinks, context.get("competitor_refdomains"))]
+        site_level = [_with_platform_fix(x, platform) for x in site_level]
 
-        category_scores = {}
-        for code, name in rules.CATEGORIES.items():
-            if code == "ECO" and kind == "site":
-                continue
-            cat = [x for x in all_findings if x["category"] == name]
-            category_scores[name] = rules.score(cat)
+        page_rows = [(r["url"], r["type"], r["findings"]) for r, _f in checked] + [(r["url"], r["type"], r["findings"]) for r in extra_results]
+        all_findings = scoring.aggregate(page_rows, site_level)
+        pages_checked = len(page_rows)
 
-        overall = round(sum(r["score"] for r, _f in checked) / len(checked)) if checked else 0
+        speed = next((r["vitals"] for r, _f in checked if r.get("vitals")), None)
+        has_lh = any((r.get("vitals") or {}).get("lighthouse") for r, _f in checked)
+        measured = set(scoring.WEIGHTS) - {"Speed"} - {"Authority"}
+        if has_lh or speed:
+            measured.add("Speed")
+        if backlinks is not None or (site_facts or {}).get("domain_age"):
+            measured.add("Authority")
+        if kind == "site":
+            measured.discard("Ecommerce")
+        cats_all = scoring.category_scores(all_findings, pages_checked, measured)
+        category_scores = {c: s for c, s in cats_all.items() if s is not None and (scoring.WEIGHTS[c] or c == "AI readiness")}
+        overall = scoring.site_score(cats_all, kind) if checked else 0
         counts = {s: sum(1 for x in all_findings if x["severity"] == s) for s in SEVERITY_ORDER}
-        platform = next((f.platform for f in facts if f.status == 200), "other")
         unchecked = [{"url": r["url"], "status": r["status"], "type": r["type"], "note": r.get("note")} for r in results if not r.get("checked")]
         missing_types = sorted({u["type"] for u in unchecked} - {r["type"] for r, _f in checked})
+        crawl_summary = crawl_res.summary() if crawl_res else None
+        links_checked = "all" if crawl_res is not None and crawl_res.finished else (
+            f"{crawl_summary['pages_crawled']} crawled pages" if crawl_res else f"up to {LINK_BUDGET} links" if check_links else "none")
+        cov = scoring.coverage(kind=kind, crawl=crawl_summary, sample_pages=len(checked), refused_pages=len(unchecked),
+                               speed=speed, speed_reason=next(iter(speed_how.values()), "" if with_vitals else "speed test was off"),
+                               lighthouse=has_lh, site_facts=site_facts, backlinks_measured=backlinks is not None,
+                               backlinks_reason=backlinks_reason, links_checked=links_checked)
         partial = bool(missing_types) or not checked
+        # a crawl that read under half of the pages it found can't support a grade word like "Good"
+        basis = None
+        if crawl_summary and not crawl_summary["finished"] and crawl_summary["html_pages"] < 0.5 * max(1, crawl_summary["discovered"]):
+            basis = (f"Based on {crawl_summary['html_pages']} of {crawl_summary['discovered']} pages found "
+                     f"(stopped because {crawl_summary['stopped_because']}). Treat it as provisional.")
         return {
             "url": site.base,
             "rule_version": rules.RULE_VERSION,
             "site_kind": kind,
             "platform": platform,
             "score": overall,
-            "grade": grade(overall),
+            "grade": "Provisional" if basis else grade(overall),
+            "score_basis": basis,
             # partial: a kind of page (e.g. every product page) couldn't be read, so its checks aren't in the score
             "partial": partial,
+            # coverage: every area and whether it was measured; the score is built only from measured areas
+            "score_complete": cov["complete"] and not partial,
+            "coverage": cov,
             "missing_page_types": missing_types,
             "category_scores": category_scores,
             "counts": counts,
-            "pages": results,
-            "top_issues": [x for x in all_findings if x["severity"] in (rules.CRITICAL, rules.WARNING)][:10],
+            "pages": results + extra_results,
+            "pages_checked": pages_checked,
+            "crawl": crawl_summary,
+            "site_checks": _public_site_facts(site_facts),
+            "resources": resources,
+            "backlinks": backlinks,
+            "top_issues": [x for x in all_findings if x["severity"] in (rules.CRITICAL, rules.WARNING)][:15],
             "findings": all_findings,
             "aeo": aeo.summarise([r for r, _f in checked], [f for _r, f in checked]),
-            "vitals": next((r["vitals"] for r, _f in checked if r.get("vitals")), None),
-            "rules_checked": len(rules.IMPLEMENTED),
+            "vitals": speed,
+            "lighthouse": next(((r.get("vitals") or {}).get("lighthouse") for r, _f in checked if (r.get("vitals") or {}).get("lighthouse")), None),
+            "rules_checked": len(rules.IMPLEMENTED) + len(SITE_RULES),
             "unchecked_pages": unchecked,
             # pages the site refused that DataForSEO's crawler read for us; their checks are in the score
             "borrowed_pages": [{"url": r["url"], "type": r["type"], "source": r.get("source")}
@@ -622,6 +729,31 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
         }
     finally:
         site.close()
+
+
+# Site-wide rule ids (app/seo/site_checks.py, app/seo/crawl.py, app/seo/scoring.py), on top of the page rules
+SITE_RULES = ["IDX-15", "IDX-16", "IDX-17", "IDX-18", "SEC-04", "SEC-05", "SEC-06", "TEC-21", "OFF-01", "OFF-02",
+              "CRL-02", "CRL-03", "CRL-04", "CRL-05", "CRL-06", "CRL-07", "CRL-08", "CRL-09", "CRL-10", "CRL-11", "CRL-12",
+              "CRL-13", "IMG-07", "TEC-22", "LNK-09"]
+
+
+def _public_site_facts(sf: dict | None) -> dict | None:
+    if not sf:
+        return None
+    return {k: v for k, v in sf.items() if k != "base"}
+
+
+def _fetch_backlinks(base: str) -> tuple[dict | None, str]:
+    try:
+        from app.intel import dataforseo
+    except Exception:  # noqa: BLE001
+        return None, "DataForSEO client unavailable"
+    if not dataforseo.enabled() or dataforseo.mode() != "live":
+        return None, "DataForSEO isn't connected in live mode"
+    try:
+        return dataforseo.backlinks(urlparse(base).netloc.removeprefix("www.")), ""
+    except Exception as exc:  # noqa: BLE001
+        return None, f"DataForSEO backlinks call failed ({type(exc).__name__})"
 
 
 def grade(score: int) -> str:

@@ -1,6 +1,41 @@
 {
- "rule_version": "2026.12.3",
+ "rule_version": "2026.12.4",
  "rules": [
+  {
+   "id": "ACC-01",
+   "category": "Accessibility",
+   "severity": "warning",
+   "check": "unlabeled inputs",
+   "needs": "page html"
+  },
+  {
+   "id": "ACC-02",
+   "category": "Accessibility",
+   "severity": "warning",
+   "check": "unnamed buttons links",
+   "needs": "page html"
+  },
+  {
+   "id": "ACC-03",
+   "category": "Accessibility",
+   "severity": "tip",
+   "check": "iframe titles",
+   "needs": "page html"
+  },
+  {
+   "id": "ACC-04",
+   "category": "Accessibility",
+   "severity": "warning",
+   "check": "zoom",
+   "needs": "page html"
+  },
+  {
+   "id": "ACC-05",
+   "category": "Accessibility",
+   "severity": "tip",
+   "check": "markup a11y",
+   "needs": "page html"
+  },
   {
    "id": "AIR-01",
    "category": "AI readiness",
@@ -132,6 +167,20 @@
    "category": "Content",
    "severity": "tip",
    "check": "lang",
+   "needs": "page html"
+  },
+  {
+   "id": "CNT-12",
+   "category": "Content",
+   "severity": "tip",
+   "check": "h1 equals title",
+   "needs": "page html"
+  },
+  {
+   "id": "CRL-01",
+   "category": "Site structure",
+   "severity": "tip",
+   "check": "url hygiene",
    "needs": "page html"
   },
   {
@@ -394,6 +443,69 @@
    "needs": "page html"
   },
   {
+   "id": "LNK-06",
+   "category": "Links",
+   "severity": "warning",
+   "check": "internal nofollow",
+   "needs": "page html"
+  },
+  {
+   "id": "LNK-07",
+   "category": "Links",
+   "severity": "warning",
+   "check": "http internal",
+   "needs": "page html"
+  },
+  {
+   "id": "LNK-08",
+   "category": "Links",
+   "severity": "tip",
+   "check": "too many links",
+   "needs": "page html"
+  },
+  {
+   "id": "SCH-01",
+   "category": "Structured data",
+   "severity": "warning",
+   "check": "schema errors",
+   "needs": "page html"
+  },
+  {
+   "id": "SCH-02",
+   "category": "Structured data",
+   "severity": "tip",
+   "check": "schema recommended",
+   "needs": "page html"
+  },
+  {
+   "id": "SCH-03",
+   "category": "Structured data",
+   "severity": "tip",
+   "check": "local business",
+   "needs": "page html"
+  },
+  {
+   "id": "SEC-01",
+   "category": "Security",
+   "severity": "warning/tip",
+   "check": "security headers",
+   "needs": "response headers"
+  },
+  {
+   "id": "SEC-02",
+   "category": "Security",
+   "severity": "tip",
+   "check": "version leak",
+   "needs": "response headers"
+  },
+  {
+   "id": "SEC-03",
+   "category": "Security",
+   "severity": "tip",
+   "check": "email privacy",
+   "needs": "page html"
+  },
+  {
    "id": "SOC-01",
    "category": "Social",
    "severity": "warning",
@@ -413,6 +525,34 @@
    "severity": "tip",
    "check": "twitter",
    "needs": "page html"
+  },
+  {
+   "id": "SOC-04",
+   "category": "Social",
+   "severity": "tip",
+   "check": "og url",
+   "needs": "page html"
+  },
+  {
+   "id": "SPD-01",
+   "category": "Speed",
+   "severity": "warning/tip",
+   "check": "lighthouse performance",
+   "needs": "lighthouse"
+  },
+  {
+   "id": "SPD-02",
+   "category": "Speed",
+   "severity": "tip",
+   "check": "lighthouse savings",
+   "needs": "lighthouse"
+  },
+  {
+   "id": "SPD-03",
+   "category": "Speed",
+   "severity": "warning/tip",
+   "check": "lighthouse failed",
+   "needs": "lighthouse"
   },
   {
    "id": "TEC-01",
@@ -469,6 +609,90 @@
    "severity": "tip",
    "check": "robots missing",
    "needs": "robots.txt"
+  },
+  {
+   "id": "TEC-09",
+   "category": "Technical",
+   "severity": "tip",
+   "check": "doctype",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-10",
+   "category": "Technical",
+   "severity": "warning",
+   "check": "charset",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-11",
+   "category": "Technical",
+   "severity": "warning",
+   "check": "meta refresh",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-12",
+   "category": "Technical",
+   "severity": "warning",
+   "check": "frames plugins",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-13",
+   "category": "Technical",
+   "severity": "tip",
+   "check": "deprecated",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-14",
+   "category": "Technical",
+   "severity": "tip",
+   "check": "text ratio",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-15",
+   "category": "Technical",
+   "severity": "warning",
+   "check": "compression",
+   "needs": "response headers"
+  },
+  {
+   "id": "TEC-16",
+   "category": "Technical",
+   "severity": "warning/tip",
+   "check": "server speed",
+   "needs": "fetch"
+  },
+  {
+   "id": "TEC-17",
+   "category": "Technical",
+   "severity": "tip",
+   "check": "render blocking",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-18",
+   "category": "Technical",
+   "severity": "warning",
+   "check": "viewport width",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-19",
+   "category": "Technical",
+   "severity": "tip",
+   "check": "analytics",
+   "needs": "page html"
+  },
+  {
+   "id": "TEC-20",
+   "category": "Technical",
+   "severity": "warning",
+   "check": "duplicate meta",
+   "needs": "page html"
   }
  ]
 }

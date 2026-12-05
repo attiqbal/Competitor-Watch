@@ -253,7 +253,8 @@ def test_always_refused_page_is_left_out(site, monkeypatch):
     slow = out["pages"][1]
     assert slow["checked"] is False and slow["score"] is None and slow["status"] == 429
     assert out["unchecked_pages"][0]["status"] == 429
-    assert out["score"] == out["pages"][0]["score"]  # only the page we could read is scored
+    assert out["pages_checked"] == 1  # only the page we could read is scored
+    assert out["score_complete"] is False and out["coverage"]["areas"][0]["detail"].endswith("are left out.")
     assert "AEO-02" not in {x["rule"] for x in out["aeo"]["findings"]}
 
 

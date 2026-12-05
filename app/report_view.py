@@ -141,6 +141,9 @@ def _normalise_check(c: dict) -> dict:
         "how": c.get("how") or c.get("fix_platform") or c.get("fix") or c.get("fix_shopify") or c.get("recommendation") or "",
         "url": c.get("url"),
         "page_type": c.get("page_type"),
+        "pages_affected": c.get("pages_affected"),
+        "examples": c.get("examples") or [],
+        "site_wide": bool(c.get("site_wide")),
     }
 
 
@@ -194,6 +197,13 @@ def _normalise_audit(audit: dict | None) -> dict | None:
         "partial": bool(audit.get("partial")),
         "missing_types": audit.get("missing_page_types") or [],
         "aeo": _normalise_aeo(audit.get("aeo")),
+        # what the score covers: older audits have no coverage, so they're treated as incomplete, never as complete
+        "coverage": audit.get("coverage"),
+        "complete": bool(audit.get("score_complete")),
+        "pages_checked": _num(audit.get("pages_checked")) or len(audit.get("pages") or []),
+        "crawl": audit.get("crawl"),
+        "lighthouse": audit.get("lighthouse"),
+        "basis": audit.get("score_basis"),
     }
 
 

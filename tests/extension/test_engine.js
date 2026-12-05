@@ -72,7 +72,8 @@ if (fs.existsSync(catalogue)) {
   const json = JSON.parse(fs.readFileSync(catalogue, "utf8"));
   const pyIds = new Set(json.rules.map((x) => x.id));
   const jsIds = new Set(rules.ruleIds());
-  const serverOnly = new Set(["CNT-03", "AIR-06", "AIR-07", "IDX-14"]); // need several pages, the sitemap or the owner's input
+  // need several pages, the sitemap, the owner's input, or Lighthouse (the extension measures speed during the visit instead)
+  const serverOnly = new Set(["CNT-03", "AIR-06", "AIR-07", "IDX-14", "SPD-01", "SPD-02", "SPD-03"]);
   const extOnly = new Set(["AIR-08"]);
   const missing = [...pyIds].filter((id) => !jsIds.has(id) && !serverOnly.has(id));
   const extra = [...jsIds].filter((id) => !pyIds.has(id) && !extOnly.has(id));

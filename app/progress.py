@@ -269,8 +269,6 @@ def recheck_due(user, today: datetime | None = None) -> bool:
 def recheck_site(user_id: int) -> int | None:
     """Re-run the audit on the owner's site, refresh the traffic estimate, save a snapshot and queue the
     Google checks. Uses the same audit settings as the report, so scores are comparable."""
-    import os
-
     user = db.get_user(user_id)
     if user is None or not user["store_url"]:
         return None
@@ -280,8 +278,7 @@ def recheck_site(user_id: int) -> int | None:
     try:
         from app.seo import audit as seo_audit
 
-        res = seo_audit.audit_site(user["store_url"], with_vitals=bool(os.environ.get("PAGESPEED_API_KEY")),
-                                   check_links=True, check_bots=True)
+        res = seo_audit.audit_site(user["store_url"], with_vitals=True, check_links=True, check_bots=True, crawl=True)
         if any(200 <= (p.get("status") or 0) < 300 for p in res.get("pages") or []):
             seo = int(res["score"])
             aeo = (res.get("aeo") or {}).get("score")

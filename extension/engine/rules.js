@@ -12,11 +12,12 @@
 (function (root) {
   "use strict";
 
-  const RULE_VERSION = "2026.12.3";
+  const RULE_VERSION = "2026.12.4";
   const CRITICAL = "critical", WARNING = "warning", TIP = "tip", INFO = "info";
   const CATEGORIES = {
     IDX: "Indexability", CNT: "Content", IMG: "Images", LNK: "Links",
     ECO: "Ecommerce", SOC: "Social", TEC: "Technical", AIR: "AI readiness",
+    SPD: "Speed", SEC: "Security", ACC: "Accessibility", SCH: "Structured data", CRL: "Site structure", OFF: "Authority",
   };
   const AI_SEARCH_BOTS = ["OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Claude-SearchBot", "Bingbot"];
   const AI_TRAINING_BOTS = ["GPTBot", "ClaudeBot", "Google-Extended", "CCBot"];
@@ -132,7 +133,43 @@
       robots_found: !!(d.robotsTxt && d.robotsTxt.found),
       has_robots_txt: d.robotsTxt ? (d.robotsTxt.found ? true : [404, 410].includes(d.robotsTxt.status) ? false : null) : null,
       uncrawlable_links: pf.uncrawlable_links || 0,
+      // Fuller-audit facts (Dec 2026), same names as app/seo/facts.py
+      headers: (d.http && d.http.headers) || {},
+      response_ms: d.perf && d.perf.ttfb != null ? d.perf.ttfb : null,
+      has_doctype: pf.has_doctype !== false,
+      charset_declared: pf.charset_meta !== false || /charset=/i.test((d.http && d.http.contentType) || ""),
+      meta_refresh: pf.meta_refresh == null ? null : pf.meta_refresh,
+      viewport_content: pf.viewport_content != null ? pf.viewport_content : String(typeof d.viewport === "string" ? d.viewport : "width=").toLowerCase().replace(/\s/g, ""),
+      zoom_disabled: !!pf.zoom_disabled,
+      meta_description_count: pf.meta_description_count || 0,
+      h1_count: pf.h1_count || 0,
+      iframes: pf.iframes || 0,
+      iframes_without_title: pf.iframes_without_title || 0,
+      frames: !!pf.frames,
+      plugins: pf.plugins || 0,
+      deprecated_tags: pf.deprecated_tags || [],
+      text_ratio: pf.dom_bytes ? Math.round(1000 * (pf.body_text_bytes || 0) / pf.dom_bytes) / 1000 : 1,
+      link_count: pf.link_count || 0,
+      internal_nofollow: pf.internal_nofollow || 0,
+      http_internal_links: pf.http_internal_links || [],
+      scripts: pf.scripts || [],
+      stylesheets: pf.stylesheets || [],
+      inline_emails: pf.inline_emails || [],
+      analytics: pf.analytics || [],
+      duplicate_ids: pf.duplicate_ids || [],
+      positive_tabindex: pf.positive_tabindex || 0,
+      inputs_without_label: pf.inputs_without_label || 0,
+      buttons_without_name: pf.buttons_without_name || 0,
+      links_without_name: pf.links_without_name || 0,
+      has_address: !!pf.has_address,
+      json_ld_items: pf.json_ld_items || [],
+      site_kind: d.siteKind || (pf.page_type === "product" || d.platform === "shopify" || d.platform === "woocommerce" ? "shop" : "site"),
+      key_page: false,
+      is_article: !!sd.article,
+      site_name: (d.og || {})["og:site_name"] || null,
+      lighthouse: null,
     };
+    f.schema_issues = validateSchema(f.json_ld_items.concat(f.products));
     if (finalUrl && finalUrl !== d.url) { f.final_url = finalUrl; f.redirect_hops = 1; }
     if (d.http && d.http.redirected && d.http.finalUrl && path_(d.http.finalUrl) === path_(d.url)) f.redirect_hops = 0;
     // A live tab may be a page Google never sees (e.g. logged-in). Trust the tab's own address.
@@ -591,8 +628,10 @@
   rule("ECO-04", (f) => {
     if (!f.products.length) return [];
     const p = f.products[0];
-    const missing = ["image", "brand"].filter((k) => !p[k]);
-    if (!["sku", "gtin", "gtin13", "gtin12", "gtin8", "gtin14", "mpn", "productGroupID"].some((k) => p[k])) missing.push("sku/gtin/mpn");
+    const variants = [].concat(p.hasVariant || []).filter((v) => v && typeof v === "object");
+    const has = (k) => !!p[k] || variants.some((v) => v[k]);
+    const missing = ["image", "brand"].filter((k) => !has(k));
+    if (!["sku", "gtin", "gtin13", "gtin12", "gtin8", "gtin14", "mpn", "productGroupID"].some(has)) missing.push("sku/gtin/mpn");
     if (missing.length)
       return F("ECO-04", WARNING, "Product data is missing details", `Missing: ${missing.join(", ")}.`,
         "Add brand, image and an identifier (GTIN barcode if you have one).",
@@ -713,6 +752,10 @@
   rule("SOC-02", (f) => {
     const w = parseInt(f.og["og:image:width"] || 0, 10), h = parseInt(f.og["og:image:height"] || 0, 10);
     if (!Number.isFinite(w) || !Number.isFinite(h)) return [];
+    if (w && h && w / h < 1.5)
+      return F("SOC-02", TIP, `Social image is ${h > w ? "portrait" : h === w ? "square" : "not wide enough"} (${w}×${h})`,
+        "Facebook, LinkedIn and X show link previews as a wide 1.91:1 box, so this image will be cropped.",
+        "Use a landscape image of 1200×630.", "Online Store > Preferences > Social sharing image.");
     if (w && h && (w < 1200 || h < 630))
       return F("SOC-02", TIP, `Social image is small (${w}×${h})`, "Shared links look best with an image of at least 1200×630.",
         "Use a larger image.", "Online Store > Preferences > Social sharing image.");
@@ -892,6 +935,273 @@
     "AIR-05": "Yoast > Settings > Site representation > Other profiles (adds sameAs).",
   };
 
+  // ---------------- Structured-data validation (same table as app/seo/schema.py) ----------------
+  const SCHEMA_RULES = {
+    Product: [["name", "offers|review|aggregateRating"], ["image", "description", "brand", "sku|gtin|gtin13|gtin12|gtin8|gtin14|mpn"]],
+    ProductGroup: [["name"], ["hasVariant", "variesBy", "productGroupID"]],
+    Offer: [["price|priceSpecification", "priceCurrency|priceSpecification"], ["availability"]],
+    AggregateOffer: [["lowPrice", "priceCurrency"], ["highPrice", "offerCount"]],
+    AggregateRating: [["ratingValue", "ratingCount|reviewCount"], []],
+    Review: [["author", "reviewRating|reviewBody"], ["datePublished"]],
+    BreadcrumbList: [["itemListElement"], []],
+    Article: [["headline|name"], ["image", "datePublished", "dateModified", "author"]],
+    BlogPosting: [["headline|name"], ["image", "datePublished", "dateModified", "author"]],
+    NewsArticle: [["headline|name"], ["image", "datePublished", "dateModified", "author"]],
+    Organization: [["name"], ["url", "logo"]],
+    LocalBusiness: [["name", "address"], ["telephone", "openingHoursSpecification|openingHours", "geo", "url", "priceRange"]],
+    Event: [["name", "startDate", "location"], ["endDate", "eventStatus", "image", "offers", "description"]],
+    SoftwareApplication: [["name", "offers", "aggregateRating|review"], ["applicationCategory", "operatingSystem"]],
+    VideoObject: [["name", "thumbnailUrl", "uploadDate"], ["description", "duration", "contentUrl|embedUrl"]],
+    Recipe: [["name", "image"], ["recipeIngredient", "recipeInstructions", "author", "aggregateRating"]],
+    JobPosting: [["title", "description", "datePosted", "hiringOrganization", "jobLocation|jobLocationType"], ["validThrough", "baseSalary", "employmentType"]],
+    WebSite: [["name|url"], []],
+  };
+  const LOCAL_SUBTYPES = new Set(["Store", "Restaurant", "Dentist", "Physician", "AutoRepair", "HealthAndBeautyBusiness", "ProfessionalService",
+    "HomeAndConstructionBusiness", "LegalService", "FinancialService", "SportsActivityLocation", "EducationalOrganization", "ClothingStore", "SportingGoodsStore"]);
+  function typesOfItem(it) { return arr(it && it["@type"]).filter(Boolean).map((t) => String(t).split("/").pop()); }
+  function present(it, p) {
+    const v = it[p];
+    if (v == null) return false;
+    if (typeof v === "string") return !!v.trim();
+    if (Array.isArray(v)) return v.length > 0;
+    if (typeof v === "object") return Object.keys(v).length > 0;
+    return true;
+  }
+  function checkSchema(it, kind, out, seen) {
+    const [req, rec] = SCHEMA_RULES[kind];
+    for (const [groups, level] of [[req, "error"], [rec, "warning"]]) {
+      for (const g of groups) {
+        const alts = g.split("|");
+        if (alts.some((a) => present(it, a))) continue;
+        const key = kind + g + level;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ type: kind, level, property: alts.join(" or "),
+          message: level === "error" ? `${kind} is missing ${alts.join(" or ")}, which Google requires for this rich result.` : `${kind} has no ${alts.join(" or ")} (recommended by Google).` });
+      }
+    }
+    for (const p of ["price", "lowPrice", "highPrice"]) {
+      if (present(it, p) && !Number.isFinite(Number(String(it[p]).replace(/,/g, ""))) && !seen.has(kind + p + "value")) {
+        seen.add(kind + p + "value");
+        out.push({ type: kind, level: "error", property: p, message: `${kind} ${p} "${String(it[p]).slice(0, 20)}" isn't a number (write 19.99, not £19.99).` });
+      }
+    }
+    if (kind === "AggregateRating" && present(it, "ratingValue")) {
+      const v = Number(it.ratingValue), best = Number(it.bestRating || 5), worst = Number(it.worstRating || 0);
+      if (!Number.isFinite(v)) out.push({ type: kind, level: "error", property: "ratingValue", message: "ratingValue isn't a number." });
+      else if (v > best || v < worst) out.push({ type: kind, level: "error", property: "ratingValue", message: `Rating ${v} is outside the scale (best ${best}).` });
+    }
+    if (kind === "BreadcrumbList") {
+      for (const el of arr(it.itemListElement)) {
+        if (el && typeof el === "object" && !(present(el, "position") && (present(el, "name") || (el.item && typeof el.item === "object")))) {
+          if (!seen.has("crumb")) { seen.add("crumb"); out.push({ type: kind, level: "error", property: "itemListElement", message: "A breadcrumb step is missing its position or name." }); }
+          break;
+        }
+      }
+    }
+  }
+  const PRICED_PARENTS = new Set(["Product", "ProductGroup"]);
+  const OFFER_TYPES = new Set(["Offer", "AggregateOffer"]);
+  function walkItems(v, depth, out, parents) {
+    parents = parents || new Set();
+    if (depth > 6 || v == null) return out;
+    if (Array.isArray(v)) { v.forEach((x) => walkItems(x, depth + 1, out, parents)); return out; }
+    if (typeof v === "object") {
+      let mine = parents;
+      if (v["@type"]) { out.push([v, parents]); mine = new Set([...parents, ...typesOfItem(v)]); }
+      for (const k of Object.keys(v)) if (k !== "@graph" && k !== "@context" && v[k] && typeof v[k] === "object") walkItems(v[k], depth + 1, out, mine);
+    }
+    return out;
+  }
+  // Course info and FAQ results are retired by Google, so they aren't validated; offers need a price only inside Product/ProductGroup.
+  function validateSchema(items) {
+    const out = [], seen = new Set(), done = new Set();
+    for (const top of items || []) {
+      for (const [it, parents] of walkItems(top, 0, [])) {
+        if (done.has(it)) continue;
+        done.add(it);
+        for (const k of typesOfItem(it)) {
+          if (OFFER_TYPES.has(k) && ![...parents].some((p) => PRICED_PARENTS.has(p)) && !it.itemOffered) continue;
+          if (k === "Product" && parents.has("ProductGroup")) continue; // variants inherit from their ProductGroup
+          if (SCHEMA_RULES[k]) checkSchema(it, k, out, seen);
+          else if (LOCAL_SUBTYPES.has(k)) checkSchema(it, "LocalBusiness", out, seen);
+        }
+      }
+    }
+    return out.slice(0, 30);
+  }
+
+  // ---------------- Fuller-audit page checks (Dec 2026), same as app/seo/checks.py ----------------
+  const ok200 = (f) => f.status === 200;
+
+  rule("TEC-09", (f) => ok200(f) && !f.has_doctype ? F("TEC-09", TIP, "No <!DOCTYPE html> declaration",
+    "Without it browsers render the page in 'quirks mode', which can break layout on some devices.",
+    "Add <!DOCTYPE html> as the very first line of the page.") : []);
+  rule("TEC-10", (f) => ok200(f) && !f.charset_declared ? F("TEC-10", WARNING, "Character encoding isn't declared",
+    "Without a charset, accented letters, £ signs and emoji can show as garbage for some visitors and crawlers.",
+    "Add <meta charset=\"utf-8\"> near the top of <head>, or send Content-Type: text/html; charset=utf-8.") : []);
+  rule("TEC-11", (f) => ok200(f) && f.meta_refresh != null ? F("TEC-11", WARNING, "Page uses a meta refresh",
+    `<meta http-equiv="refresh" content="${f.meta_refresh.slice(0, 60)}"> moves visitors on after a delay. Google treats it as a weak redirect and it confuses screen readers.`,
+    "Use a server-side 301 redirect instead.") : []);
+  rule("TEC-12", (f) => {
+    if (!ok200(f)) return [];
+    let out = [];
+    if (f.frames) out = out.concat(F("TEC-12", WARNING, "Page is built with frames", "Content inside <frame> or <frameset> isn't indexed as part of this page.", "Rebuild the page without frames."));
+    if (f.plugins) out = out.concat(F("TEC-12", WARNING, `${f.plugins} plugin element${plural(f.plugins, "s")} (<object>/<embed>)`,
+      "Flash and similar plugins no longer run in any browser, and search engines can't read them.", "Replace them with HTML5 video, images or text."));
+    return out;
+  });
+  rule("TEC-13", (f) => ok200(f) && f.deprecated_tags.length ? F("TEC-13", TIP, "Outdated HTML tags",
+    "Found: " + f.deprecated_tags.map((t) => `<${t}>`).join(", ") + ". They are obsolete in HTML5 and may display differently across browsers.", "Replace them with CSS.") : []);
+  rule("TEC-14", (f) => ok200(f) && f.html_bytes > 20000 && f.text_ratio < 0.08 && (RANKABLE.has(f.page_type) || f.key_page || f.is_article)
+    ? F("TEC-14", TIP, `Low text-to-code ratio (${Math.round(f.text_ratio * 100)}%)`,
+      `Only ${Math.round(f.text_ratio * 100)}% of the page's ${Math.floor(f.html_bytes / 1024)} KB is readable text; the rest is code. Heavy code slows crawling and loading.`,
+      "Move inline scripts and styles into cached files and remove unused app code.",
+      "Uninstalled Shopify apps often leave snippets in theme.liquid; remove them.") : []);
+  rule("TEC-15", (f) => ok200(f) && Object.keys(f.headers).length && f.html_bytes > 5000 && !f.headers["content-encoding"]
+    ? F("TEC-15", WARNING, "Page isn't compressed",
+      `The ${Math.floor(f.html_bytes / 1024)} KB HTML was sent without gzip or Brotli, so it downloads up to 5x slower.`,
+      "Turn on gzip or Brotli compression on your server or CDN (Cloudflare does it by default).") : []);
+  rule("TEC-16", (f) => {
+    const ms = f.response_ms;
+    if (!ok200(f) || ms == null) return [];
+    if (ms > 1800) return F("TEC-16", WARNING, `Server is slow to respond (${(ms / 1000).toFixed(1)}s)`,
+      `Your browser waited ${(ms / 1000).toFixed(1)}s for this page's HTML (Google suggests under 0.8s to first byte). Slow servers get crawled less and lose visitors before anything shows.`,
+      "Add page caching or a CDN, and check for slow plugins or database queries.");
+    if (ms > 800) return F("TEC-16", TIP, `Server response could be faster (${(ms / 1000).toFixed(1)}s)`,
+      `Your browser waited ${(ms / 1000).toFixed(1)}s for the HTML. Under 0.8s is good.`, "Page caching or a CDN usually brings this down.");
+    return [];
+  });
+  rule("TEC-17", (f) => {
+    if (!ok200(f)) return [];
+    const n = f.blocking_head_resources, total = f.scripts.length + f.stylesheets.length;
+    let out = [];
+    if (n >= 4) out = out.concat(F("TEC-17", TIP, `${n} render-blocking files in <head>`,
+      "Scripts without async/defer and stylesheets in the head must download before anything shows.",
+      "Add defer to scripts, inline the critical CSS and load the rest later.",
+      "Remove apps you don't use; each app's script usually loads in theme.liquid's head."));
+    if (total > 40) out = out.concat(F("TEC-17", TIP, `${total} separate JavaScript and CSS files`,
+      "Each file is another request. Semrush and Sitebulb flag pages over about 30–40.",
+      "Combine files and remove scripts from apps or widgets you no longer use."));
+    return out;
+  });
+  rule("TEC-18", (f) => ok200(f) && f.viewport && !f.viewport_content.includes("width=") ? F("TEC-18", WARNING, "Viewport tag has no width",
+    "The viewport tag is there but doesn't set width=device-width, so phones may still show a zoomed-out page.",
+    "Use <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">.") : []);
+  rule("TEC-19", (f) => ok200(f) && f.page_type === "home" && !f.analytics.length ? F("TEC-19", TIP, "No analytics found",
+    "We couldn't see Google Analytics, Tag Manager or another analytics tool, so you can't measure what SEO brings in. (Tools loaded only after cookie consent can be missed.)",
+    "Add Google Analytics 4 (free) or a privacy-friendly tool such as Plausible.",
+    "Shopify: Online Store > Preferences > Google Analytics, or the Google & YouTube app.") : []);
+  rule("TEC-20", (f) => {
+    if (!ok200(f)) return [];
+    let out = [];
+    if (f.title_count > 1) out = out.concat(F("TEC-20", WARNING, `${f.title_count} <title> tags`, "Google uses one; which one is unpredictable.", "Keep a single <title> in the head."));
+    if (f.meta_description_count > 1) out = out.concat(F("TEC-20", WARNING, `${f.meta_description_count} meta descriptions`, "Google picks one, or ignores both.",
+      "Keep a single meta description; an SEO app and the theme are often both adding one."));
+    return out;
+  });
+  rule("SEC-01", (f) => {
+    if (!ok200(f) || f.page_type !== "home" || !Object.keys(f.headers).length) return [];
+    const h = f.headers, missing = [];
+    const https = String(f.final_url).startsWith("https://");
+    if (https && !h["strict-transport-security"]) missing.push("Strict-Transport-Security (HSTS)");
+    if (!h["x-content-type-options"]) missing.push("X-Content-Type-Options");
+    if (!h["x-frame-options"] && !(h["content-security-policy"] || "").includes("frame-ancestors")) missing.push("X-Frame-Options or CSP frame-ancestors");
+    if (!h["referrer-policy"]) missing.push("Referrer-Policy");
+    if (!missing.length) return [];
+    return F("SEC-01", https && missing[0].startsWith("Strict") ? WARNING : TIP, `${missing.length} security header${plural(missing.length, "s")} missing`,
+      "Missing: " + missing.join(", ") + ". These protect visitors from downgrade, clickjacking and sniffing attacks and are part of Lighthouse's and Sitebulb's checks.",
+      "Add them at your server or CDN (Cloudflare: SSL/TLS > Edge Certificates > HSTS; Transform Rules for the rest).");
+  });
+  rule("SEC-02", (f) => {
+    if (!ok200(f) || f.page_type !== "home") return [];
+    const leaks = Object.entries(f.headers).filter(([k, v]) => (k === "server" || k === "x-powered-by") && /\d+\.\d+/.test(v || "")).map(([k, v]) => `${k}: ${v}`);
+    return leaks.length ? F("SEC-02", TIP, "Server software version is public",
+      "Headers reveal " + leaks.join("; ").slice(0, 120) + ", which tells attackers which known holes to try.",
+      "Hide version numbers in your server settings (e.g. server_tokens off; expose_php = Off).") : [];
+  });
+  rule("SEC-03", (f) => ok200(f) && f.inline_emails.length && (f.page_type === "home" || f.page_type === "other") ? F("SEC-03", TIP, "E-mail address shown as plain text",
+    `${f.inline_emails[0]} is readable by spam bots that harvest addresses.`, "Use a contact form, or a mailto: link with the address lightly obfuscated.") : []);
+  rule("LNK-06", (f) => ok200(f) && f.internal_nofollow ? F("LNK-06", WARNING, `${f.internal_nofollow} internal link${plural(f.internal_nofollow, "s")} marked nofollow`,
+    "nofollow on links to your own pages stops them passing value and can stop Google crawling them.",
+    "Remove rel=\"nofollow\" from links to your own pages (keep it for login, cart and filter links if you like).") : []);
+  rule("LNK-07", (f) => {
+    const n = f.http_internal_links.length;
+    return ok200(f) && n ? F("LNK-07", WARNING, `${n} link${plural(n, "s")} to the http:// version of your site`,
+      `Each one makes visitors and Google take an extra redirect, or reach an insecure page. First: ${f.http_internal_links[0]}`, "Change the links to https://.") : [];
+  });
+  rule("LNK-08", (f) => ok200(f) && f.link_count > 1000 ? F("LNK-08", TIP, `${f.link_count} links on one page`,
+    "Huge numbers of links dilute the value each one passes and slow the page.", "Trim mega-menus and footers; link to fewer, more relevant pages.") : []);
+  rule("CRL-01", (f) => {
+    if (!ok200(f)) return [];
+    let p; try { p = new URL(f.final_url); } catch (e) { return []; }
+    const path = p.pathname, problems = [];
+    if (path.includes("_")) problems.push("underscores (Google treats words joined by _ as one word; use hyphens)");
+    if (path !== path.toLowerCase()) problems.push("capital letters (URLs are case-sensitive, so /Page and /page are different pages)");
+    if (path.includes("%20") || path.includes(" ")) problems.push("spaces");
+    if (f.final_url.length > 115) problems.push(`length (${f.final_url.length} characters; keep under about 100)`);
+    const nq = new Set([...p.searchParams.keys()]).size;
+    if (nq > 2) problems.push(`${nq} query parameters`);
+    return problems.length ? F("CRL-01", TIP, "Address could be cleaner", "This page's URL has " + problems.join("; ") + ".",
+      "Use short, lower-case, hyphenated addresses. If you change one, 301-redirect the old address.") : [];
+  });
+  rule("CNT-12", (f) => ok200(f) && f.title && f.h1s.length && f.h1s[0].trim().toLowerCase() === f.title.trim().toLowerCase() && f.page_type !== "product"
+    ? F("CNT-12", TIP, "H1 is word-for-word the same as the title",
+      "Using the title and H1 for two wordings of the topic covers more of the phrases people search for.",
+      "Keep the title search-focused (with your brand) and make the H1 a natural headline.") : []);
+  rule("SOC-04", (f) => {
+    const og = f.og["og:url"];
+    if (!ok200(f) || !og || !f.canonicals.length) return [];
+    const norm = (x) => { try { const u = new URL(x); return u.host.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/+$/, ""); } catch (e) { return x; } };
+    return norm(og) !== norm(f.canonicals[0]) ? F("SOC-04", TIP, "og:url doesn't match the canonical",
+      `Shares are credited to ${og}, but the canonical is ${f.canonicals[0]}.`, "Make og:url the same as the canonical address.") : [];
+  });
+  rule("SCH-01", (f) => {
+    const errs = f.schema_issues.filter((x) => x.level === "error");
+    return ok200(f) && errs.length ? F("SCH-01", WARNING, `${errs.length} structured-data error${plural(errs.length, "s")}`,
+      "Google can't show rich results (review stars, prices, breadcrumbs) for items with errors: " + errs.slice(0, 4).map((x) => x.message).join("; "),
+      "Fix the listed properties, then re-test the page in Google's Rich Results Test.",
+      "Theme or app JSON-LD is usually in snippets/ or the app's settings; product fields come from the product editor.") : [];
+  });
+  rule("SCH-02", (f) => {
+    const w = f.schema_issues.filter((x) => x.level === "warning");
+    return ok200(f) && w.length && (RANKABLE.has(f.page_type) || f.key_page || f.is_article) ? F("SCH-02", TIP,
+      `Structured data could be fuller (${w.length} recommended field${plural(w.length, "s")} missing)`,
+      w.slice(0, 5).map((x) => x.message).join("; "), "Add the recommended properties to make richer results possible.") : [];
+  });
+  rule("SCH-03", (f) => {
+    const local = f.json_ld_types.some((t) => t === "LocalBusiness" || /(Store|Business|Service|Restaurant)$/.test(t));
+    const inData = f.json_ld_items.some((it) => it && typeof it === "object" && it.address);
+    return ok200(f) && f.page_type === "home" && f.site_kind === "site" && f.has_address && !local && !inData ? F("SCH-03", TIP, "Address shown but not in your structured data",
+      "You show a postal address on the page, but no Organization or LocalBusiness data carries it.",
+      "If customers visit you there, add LocalBusiness JSON-LD (name, address, telephone, opening hours). If you work online, add the address to your Organization data instead.") : [];
+  });
+  rule("ACC-01", (f) => ok200(f) && f.inputs_without_label ? F("ACC-01", WARNING, `${f.inputs_without_label} form field${plural(f.inputs_without_label, "s")} without a label`,
+    "Screen-reader users can't tell what to type, and it fails WCAG 1.3.1 / 4.1.2.", "Give each field a <label for=...> or an aria-label.") : []);
+  rule("ACC-02", (f) => {
+    if (!ok200(f)) return [];
+    let out = [];
+    if (f.buttons_without_name) out = out.concat(F("ACC-02", WARNING, `${f.buttons_without_name} button${plural(f.buttons_without_name, "s")} with no name`,
+      "Icon-only buttons with no text or aria-label are announced as just 'button'.", "Add visible text or an aria-label (e.g. aria-label=\"Open menu\")."));
+    if (f.links_without_name) out = out.concat(F("ACC-02", WARNING, `${f.links_without_name} link${plural(f.links_without_name, "s")} with no text`,
+      "Links with no text (often icon or image links without alt) tell Google and screen readers nothing about the target.",
+      "Add link text, an aria-label, or alt text on the image inside the link."));
+    return out;
+  });
+  rule("ACC-03", (f) => ok200(f) && f.iframes_without_title ? F("ACC-03", TIP, `${f.iframes_without_title} embedded frame${plural(f.iframes_without_title, "s")} without a title`,
+    "Screen readers announce untitled iframes (maps, videos) with no description.", "Add title=\"...\" to each <iframe>.") : []);
+  rule("ACC-04", (f) => ok200(f) && f.zoom_disabled ? F("ACC-04", WARNING, "Zooming is disabled on phones",
+    "The viewport tag blocks pinch-zoom (user-scalable=no or maximum-scale below 2), which fails WCAG 1.4.4.",
+    "Remove user-scalable=no and maximum-scale from the viewport tag.") : []);
+  rule("ACC-05", (f) => {
+    if (!ok200(f)) return [];
+    const parts = [];
+    if (f.duplicate_ids.length) parts.push(`${f.duplicate_ids.length} duplicate id${plural(f.duplicate_ids.length, "s")} (${f.duplicate_ids.slice(0, 3).join(", ")})`);
+    if (f.positive_tabindex) parts.push(`${f.positive_tabindex} element${plural(f.positive_tabindex, "s")} with tabindex above 0`);
+    return parts.length ? F("ACC-05", TIP, "Markup that confuses keyboard and screen-reader users", "Found " + parts.join(" and ") + ".",
+      "Make ids unique and use tabindex=\"0\" or \"-1\" only.") : [];
+  });
+
   function runRules(facts) {
     let out = [];
     for (const [, fn] of RULES) out = out.concat(fn(facts));
@@ -947,7 +1257,7 @@
   const api = {
     RULE_VERSION, CATEGORIES, AI_SEARCH_BOTS, AI_TRAINING_BOTS, AI_BOT_INFO,
     ruleIds: () => RULES.map(([id]) => id),
-    buildFacts, runRules, score, audit, grade, offers, offerPrice,
+    buildFacts, runRules, score, audit, grade, offers, offerPrice, validateSchema,
   };
   root.CWRules = api;
   if (typeof module !== "undefined" && module.exports) {

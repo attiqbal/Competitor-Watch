@@ -61,7 +61,7 @@ AGENT = "RSiteAuditor"  # DataForSEO On-Page's crawler
 def fetch_html(url: str, robots=None) -> dict | None:
     """{"url", "status", "html", "source", "label"} for a page DataForSEO could read, else None.
 
-    `robots` is the site's parsed robots.txt (urllib RobotFileParser): if it shuts out our bot or
+    `robots` is the site's parsed robots.txt (app.seo.robots.GoogleRobots): if it shuts out our bot or
     DataForSEO's, we don't ask."""
     if not available():
         return None

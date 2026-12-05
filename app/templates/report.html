@@ -353,9 +353,9 @@
   {% if v.audit %}
   {% set a = v.audit %}
   <section class="card report-section" id="seo">
-    <div class="card-head"><div><h2>Your SEO health</h2><p>How well Google can find, read and show your {{ "site" if a.site_kind == "site" else "shop" }}.{% if a.pages %} We checked {{ a.pages|length }} page{{ "s" if a.pages|length != 1 }}{% if a.site_kind == "site" %}: your home page and main pages{% endif %}.{% endif %}{% if a.source == "basic" %} A quick check of your home page and a few products.{% endif %}</p></div></div>
+    <div class="card-head"><div><h2>Your SEO health</h2><p>How well Google can find, read and show your {{ "site" if a.site_kind == "site" else "shop" }}.{% if a.crawl %} We crawled {{ a.crawl.html_pages }} page{{ "s" if a.crawl.html_pages != 1 }} by following your links and sitemap{% if not a.crawl.finished %} (stopped because {{ a.crawl.stopped_because }}){% endif %}.{% elif a.pages %} We checked {{ a.pages|length }} page{{ "s" if a.pages|length != 1 }}{% if a.site_kind == "site" %}: your home page and main pages{% endif %}.{% endif %}{% if a.source == "basic" %} A quick check of your home page and a few products.{% endif %}</p></div></div>
     <div class="audit-head">
-      <div class="ring {{ a.tone }}" style="--v:{{ a.score or 0 }}"><div><b>{{ a.score }}</b><span>{{ "Partial" if a.partial else a.word }}</span></div></div>
+      <div class="ring {{ a.tone }}" style="--v:{{ a.score or 0 }}"><div><b>{{ a.score }}</b><span>{{ "Partial" if (a.partial or (a.coverage and not a.complete)) else a.word }}</span></div></div>
       {% if a.categories %}
       <div class="cat-grid">
         {% for c in a.categories %}
@@ -364,6 +364,28 @@
       </div>
       {% endif %}
     </div>
+    {% if a.basis %}<p class="small" style="margin:12px 0 0"><span class="badge warn">Provisional</span> {{ a.basis }}</p>{% endif %}
+    {% if a.coverage %}
+    {% set cv = a.coverage %}
+    <div class="coverage" style="margin:12px 0 0">
+      <p class="small" style="margin:0"><b>This score covers {{ cv.percent }}% of the full audit.</b>
+        {% if a.complete %}Every area below was measured.{% else %}It is built only from what we could measure; anything not measured is left out, never counted as a pass.{% endif %}</p>
+      <ul class="small" style="margin:6px 0 0;padding-left:18px">
+        {% for ar in cv.areas %}
+        <li><span class="badge {{ 'good' if ar.status == 'measured' else ('warn' if ar.status == 'partial' else 'bad') }}">{{ {"measured":"Measured","partial":"Partly measured","not_measured":"Not measured"}[ar.status] }}</span> {{ ar.label }}: {{ ar.detail }}{% if ar.how_to_enable %} <span class="muted">To include it: {{ ar.how_to_enable }}</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% elif a.source == "full" %}
+    <p class="muted small" style="margin:12px 0 0">This audit was made before coverage reporting: it checked a sample of pages and may not include speed or backlinks.</p>
+    {% endif %}
+    {% if a.lighthouse %}
+    {% set lh = a.lighthouse %}
+    <p class="small" style="margin:10px 0 0"><b>Google Lighthouse (mobile):</b>
+      Performance {{ lh.performance if lh.performance is not none else "–" }} · SEO {{ lh.seo if lh.seo is not none else "–" }} ·
+      Accessibility {{ lh.accessibility if lh.accessibility is not none else "–" }} · Best practices {{ lh.best_practices if lh.best_practices is not none else "–" }}
+      <span class="muted">({{ lh.source_label or "Lighthouse" }})</span></p>
+    {% endif %}
     {% if a.vitals and a.vitals.lcp_ms %}
     {% set vt = a.vitals %}
     {% set tone = {"good":"good","needs-improvement":"warn","poor":"bad"} %}
@@ -380,6 +402,7 @@
         <span class="st {{ c.status }}">{{ {"fail":"!","warn":"!","pass":"✓"}[c.status] }}</span>
         <div class="ct"><b>{{ c.title }}</b> {% if c.status != "pass" %}<span class="badge {{ 'bad' if c.status == 'fail' else 'warn' }}">{{ "Fix now" if c.status == "fail" else ("Worth fixing" if c.impact != "low" else "Tip") }}</span>{% endif %}
           {% if c.why %}<p>{{ c.why }}</p>{% endif %}
+          {% if c.pages_affected and a.pages_checked and a.pages_checked > 1 %}<p class="muted small">On {{ c.pages_affected }} of {{ a.pages_checked }} pages{% if c.examples %}, e.g. {{ c.examples[0] }}{% endif %}.</p>{% endif %}
           {% if c.how and c.status != "pass" %}<p class="fixit"><b>Fix:</b> {{ c.how }}</p>{% endif %}</div>
       </li>
       {% endfor %}

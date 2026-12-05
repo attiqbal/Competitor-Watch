@@ -1,13 +1,24 @@
-"""Core Web Vitals and image weight from Google's PageSpeed Insights API.
+"""Core Web Vitals, Lighthouse scores and image weight.
 
-Field data (real Chrome users, from CrUX) when Google has it; lab data otherwise.
-Works without a key at low volume; set PAGESPEED_API_KEY for production (free).
+Sources, in order:
+1. Google's PageSpeed Insights API (Lighthouse run by Google, plus field data from real Chrome users when
+   Google has it). Free; set PAGESPEED_API_KEY, because the keyless shared quota is usually used up.
+2. Lighthouse installed next to the app (`npm install lighthouse` in the app folder, or `lighthouse` on PATH,
+   or LIGHTHOUSE_CMD), using the machine's Chrome. Lab data only.
+If neither works the audit says speed was NOT measured; it is never scored as "fine".
 Docs: https://developers.google.com/speed/docs/insights/v5/get-started
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
 
 import httpx
 
@@ -55,18 +66,139 @@ def parse(body: dict) -> dict:
     out["heavy_images"] = list(heavy.values())[:10]
     for m in ("lcp_ms", "inp_ms", "cls"):
         out[m.split("_")[0] + "_rating"] = rate(m, out[m])
+    out["lighthouse"] = lighthouse_summary(lh) if lh else None
     return out
 
 
-def fetch(url: str, strategy: str = "mobile", timeout: float = 90) -> dict | None:
-    params = {"url": url, "strategy": strategy, "category": "performance"}
+CATS = ("performance", "accessibility", "best-practices", "seo")
+
+
+def lighthouse_summary(lh: dict) -> dict:
+    """Category scores, lab timings, speed opportunities and every failed audit, from a Lighthouse result."""
+    audits = lh.get("audits") or {}
+    cats = lh.get("categories") or {}
+    out: dict = {"version": lh.get("lighthouseVersion"), "failed": {}, "opportunities": []}
+    for c in CATS:
+        sc = (cats.get(c) or {}).get("score")
+        out[c.replace("-", "_")] = round(sc * 100) if sc is not None else None
+        failed = []
+        for ref in (cats.get(c) or {}).get("auditRefs") or []:
+            a = audits.get(ref.get("id")) or {}
+            if c == "performance" or ref.get("weight", 0) <= 0 and c != "seo":
+                continue
+            if a.get("scoreDisplayMode") in ("manual", "notApplicable", "informative", "error") or a.get("score") is None:
+                continue
+            if a["score"] < 0.9:
+                failed.append({"id": ref["id"], "title": a.get("title") or ref["id"]})
+        out["failed"][c] = failed
+    num = lambda k: (audits.get(k) or {}).get("numericValue")  # noqa: E731
+    out.update(fcp_ms=num("first-contentful-paint"), lcp_lab_ms=num("largest-contentful-paint"), tbt_ms=num("total-blocking-time"),
+               si_ms=num("speed-index"), ttfb_ms=num("server-response-time"), total_kb=round((num("total-byte-weight") or 0) / 1024) or None)
+    for k, a in audits.items():
+        d = a.get("details") or {}
+        saving = d.get("overallSavingsMs") or (a.get("metricSavings") or {}).get("LCP") or (a.get("metricSavings") or {}).get("FCP")
+        if (d.get("type") == "opportunity" or a.get("metricSavings")) and a.get("score") is not None and a["score"] < 0.9 and saving:
+            out["opportunities"].append({"id": k, "title": a.get("title") or k, "savings_ms": round(saving)})
+    out["opportunities"].sort(key=lambda o: -o["savings_ms"])
+    out["opportunities"] = out["opportunities"][:10]
+    return out
+
+
+def fetch(url: str, strategy: str = "mobile", timeout: float = 120) -> dict | None:
+    return measure(url, strategy, timeout)[0]
+
+
+def measure(url: str, strategy: str = "mobile", timeout: float = 120, local: bool = True) -> tuple[dict | None, str]:
+    """(result, how) where how says what was used, or why nothing could be measured."""
+    if config.env("SEO_OUTSIDE_CHECKS", "1") == "0":
+        return None, "outside checks are turned off (SEO_OUTSIDE_CHECKS=0)"
+    params = [("url", url), ("strategy", strategy)] + [("category", c.upper().replace("-", "_")) for c in CATS]
     key = config.env("PAGESPEED_API_KEY")
     if key:
-        params["key"] = key
+        params.append(("key", key))
+    why = ""
     try:
         resp = httpx.get(ENDPOINT, params=params, timeout=timeout)
-        resp.raise_for_status()
-        return parse(resp.json())
-    except Exception as exc:  # noqa: BLE001 - vitals are a bonus; never fail the audit
+        if resp.status_code == 429:
+            why = "Google's PageSpeed service refused (shared quota used up" + (")" if key else "; add a free PAGESPEED_API_KEY)")
+        else:
+            resp.raise_for_status()
+            out = parse(resp.json())
+            out["measured_by"] = "PageSpeed Insights"
+            if out.get("lighthouse"):
+                out["lighthouse"]["source_label"] = "Google PageSpeed Insights (Lighthouse, mobile)"
+            return out, "PageSpeed Insights"
+    except Exception as exc:  # noqa: BLE001 - speed is measured when possible; never fail the audit
         log.info("PageSpeed failed for %s: %s", url, exc)
+        why = f"Google's PageSpeed service failed ({type(exc).__name__})"
+    if not local:
+        return None, why  # the caller runs local Lighthouse itself, one page at a time, when nothing else is running
+    got = run_local_lighthouse(url, strategy)
+    if got:
+        return got, "Lighthouse on this machine"
+    return None, why + ("; no local Lighthouse installed" if lighthouse_cmd() is None else "; local Lighthouse also failed")
+
+
+def lighthouse_cmd() -> list[str] | None:
+    if config.env("LIGHTHOUSE", "auto") == "off":
         return None
+    if config.env("LIGHTHOUSE_CMD"):
+        return config.env("LIGHTHOUSE_CMD").split()
+    here = Path(__file__).resolve().parents[2] / "node_modules" / ".bin" / "lighthouse"
+    if here.exists():
+        return [str(here)]
+    found = shutil.which("lighthouse")
+    return [found] if found else None
+
+
+_LOCAL_LOCK = threading.Lock()  # Lighthouse simulates a slow phone: two runs at once skew each other's numbers
+
+
+def run_local_lighthouse(url: str, strategy: str = "mobile", timeout: float = 150) -> dict | None:
+    cmd = lighthouse_cmd()
+    if not cmd:
+        return None
+    runs_wanted = max(1, int(config.env("LIGHTHOUSE_RUNS", "3")))
+    with _LOCAL_LOCK:
+        runs = [r for r in (_run_local(cmd, url, strategy, timeout) for _ in range(runs_wanted)) if r]
+    return median_run(runs)
+
+
+def median_run(runs: list[dict]) -> dict | None:
+    """Lab scores swing from run to run (CPU, network). Like Lighthouse's own advice and PageSpeed's lab data,
+    report the run with the median performance score, and keep every run's score so the spread is visible."""
+    if not runs:
+        return None
+    perf = lambda r: (r.get("lighthouse") or {}).get("performance")  # noqa: E731
+    scored = sorted((r for r in runs if perf(r) is not None), key=perf)
+    pick = scored[(len(scored) - 1) // 2] if scored else runs[0]
+    if pick.get("lighthouse") is not None:
+        pick["lighthouse"]["runs"] = len(runs)
+        pick["lighthouse"]["performance_runs"] = [perf(r) for r in runs]
+        if len(runs) > 1:
+            pick["lighthouse"]["source_label"] = f"Lighthouse (lab test on this machine, mobile, median of {len(runs)} runs)"
+    return pick
+
+
+def _run_local(cmd: list[str], url: str, strategy: str, timeout: float) -> dict | None:
+    with tempfile.TemporaryDirectory() as tmp:
+        out_path = os.path.join(tmp, "lh.json")
+        args = cmd + [url, "--quiet", "--output=json", f"--output-path={out_path}", "--chrome-flags=--headless=new --no-sandbox",
+                      "--only-categories=" + ",".join(CATS), "--max-wait-for-load=45000"]
+        if strategy == "desktop":
+            args.append("--preset=desktop")
+        try:
+            subprocess.run(args, timeout=timeout, capture_output=True, check=False)
+            with open(out_path) as fh:
+                lh = json.load(fh)
+        except Exception as exc:  # noqa: BLE001
+            log.info("Local Lighthouse failed for %s: %s", url, exc)
+            return None
+    if lh.get("runtimeError"):
+        log.info("Local Lighthouse error for %s: %s", url, lh["runtimeError"])
+        return None
+    out = parse({"lighthouseResult": lh})
+    out["measured_by"] = "Lighthouse on this machine"
+    if out.get("lighthouse"):
+        out["lighthouse"]["source_label"] = "Lighthouse (lab test on this machine, mobile)"
+    return out
