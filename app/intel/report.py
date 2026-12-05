@@ -11,7 +11,6 @@ Every outside call is optional and fails soft: the report says what it couldn't 
 from __future__ import annotations
 
 import logging
-import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
@@ -278,14 +277,17 @@ def _seo_scores(me: dict, competitors: list[dict]) -> None:
         from app.seo import audit as seo_audit
     except Exception:  # noqa: BLE001
         return
-    vitals_on = bool(os.environ.get("PAGESPEED_API_KEY"))  # without a key Google's shared quota is usually used up
+    rivals_rd = [(c.get("backlinks") or {}).get("referring_domains") for c in competitors]
 
     def one(c: dict) -> None:
         is_you = c is me
         try:
+            # Your site: full crawl, speed test (PageSpeed, else local Lighthouse; the coverage says if neither ran),
+            # backlinks compared with competitors. Competitors: the sample audit, to keep the report quick.
             res = seo_audit.audit_site(
                 c.get("url") or f"https://{c['domain']}",
-                with_vitals=is_you and vitals_on, check_links=is_you, check_bots=is_you,
+                with_vitals=is_you, check_links=is_you, check_bots=is_you, crawl=is_you,
+                backlinks=c.get("backlinks"), competitor_refdomains=rivals_rd if is_you else None,
             )
         except Exception as exc:  # noqa: BLE001
             log.info("SEO audit failed for %s: %s", c["domain"], exc)
@@ -297,7 +299,8 @@ def _seo_scores(me: dict, competitors: list[dict]) -> None:
             return  # a site we couldn't open would get a misleading score
         c["seo_score"] = int(res["score"])
         keep = ("url", "rule_version", "score", "grade", "category_scores", "counts", "vitals", "rules_checked", "top_issues",
-                "site_kind", "platform", "unchecked_pages", "partial", "missing_page_types", "borrowed_pages")
+                "site_kind", "platform", "unchecked_pages", "partial", "missing_page_types", "borrowed_pages",
+                "coverage", "score_complete", "pages_checked", "crawl", "site_checks", "lighthouse")
         compact = {k: res.get(k) for k in keep}
         compact["source"] = "full"
         compact["pages"] = [{"url": p.get("url"), "type": p.get("type"), "score": p.get("score")} for p in res.get("pages") or []]

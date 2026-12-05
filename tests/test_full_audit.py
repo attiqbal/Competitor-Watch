@@ -1,6 +1,5 @@
 """Full-site crawl, site-wide checks, Lighthouse parsing, structured-data validation and the coverage-aware score."""
 
-import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -86,7 +85,7 @@ def fake():
         "/copy-b": page("Copy B", "<p>" + "the same words again and again " * 20 + "</p>").replace("<h1>Copy B", "<h1>Copy"),
         "/orphan": page("Orphan page", "<p>Nobody links here.</p>"),
         "/hidden": page("Hidden", "<p>noindex</p>", extra_head='<meta name="robots" content="noindex">'),
-        "/robots.txt": f"User-agent: *\nDisallow: /private\nNoindex: /x\n",
+        "/robots.txt": "User-agent: *\nDisallow: /private\nNoindex: /x\n",
         "/sitemap.xml": ('<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
                          "".join(f"<url><loc>{u}{p}</loc></url>" for p in ("/", "/about", "/orphan", "/hidden", "/moved")) + "</urlset>"),
     }
@@ -231,3 +230,24 @@ def test_speed_not_measured_is_reported_not_scored(monkeypatch):
     monkeypatch.setattr(vitals.config, "env", lambda k, d="": "0" if k == "SEO_OUTSIDE_CHECKS" else d)
     data, why = vitals.measure("https://example.com")
     assert data is None and "turned off" in why
+
+
+def test_report_view_shows_coverage_and_never_calls_old_audits_complete():
+    from app import report_view
+    new = {"score": 100, "rule_version": "2026.12.4", "findings": [], "score_complete": False, "pages_checked": 40,
+           "coverage": {"percent": 78, "complete": False, "areas": [{"key": "speed", "label": "Speed", "status": "not_measured",
+                                                                      "detail": "Not measured", "how_to_enable": "Add a key"}]}}
+    a = report_view.audit_for({"seo_audit": new})
+    assert a["coverage"]["percent"] == 78 and a["complete"] is False and a["pages_checked"] == 40
+    old = {"score": 100, "rule_version": "2026.12.3", "findings": []}
+    assert report_view.audit_for({"seo_audit": old})["complete"] is False
+
+
+def test_report_page_renders_coverage():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    with TestClient(app) as client:
+        html = client.get("/sample").text
+    assert "This score covers 93% of the full audit" in html and "Partly measured" in html
+    assert "Google Lighthouse (mobile):" in html and "SEO 92" in html

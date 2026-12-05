@@ -59,6 +59,19 @@ YOU_AEO = _aeo(58, [70, 45, 60, 55, 70], [
 ], blocked=("PerplexityBot",))
 
 
+YOU_COVERAGE = {  # sample data: what a full audit reports about its own coverage
+    "score_complete": False, "pages_checked": 142,
+    "crawl": {"pages_crawled": 150, "html_pages": 142, "discovered": 150, "finished": True, "stopped_because": None},
+    "lighthouse": {"performance": 58, "seo": 92, "accessibility": 86, "best_practices": 96,
+                   "source_label": "Google PageSpeed Insights (Lighthouse, mobile)"},
+    "coverage": {"percent": 93, "complete": False, "areas": [
+        {"key": "pages", "label": "Pages crawled", "status": "measured", "detail": "All 142 pages found by following links and the sitemap.", "how_to_enable": ""},
+        {"key": "speed", "label": "Speed and Core Web Vitals", "status": "measured", "detail": "PageSpeed Insights: Lighthouse scores.", "how_to_enable": ""},
+        {"key": "authority", "label": "Authority (backlinks, domain age)", "status": "partial",
+         "detail": "Backlinks only; domain age lookup failed.", "how_to_enable": ""}]},
+}
+
+
 YOU_FINDINGS = [
     {"rule": "ECOM-02", "severity": "critical", "category": "Ecommerce", "title": "Product prices aren't readable by Google",
      "detail": "3 of 8 product pages we checked have no price in their structured data, so Google can't show your price or stock in results.",
@@ -95,7 +108,7 @@ SAMPLE = {
         "backlinks": {"referring_domains": 134, "backlinks": 780, "domain_rank": 27},
         "ai_visibility": {"mentions": 2, "prompts_total": 24, "share_pct": 8},
         "site": _site("Lumen Hollow", "Hand-poured soy candles made in Devon. Free UK delivery over £40.", "Candles made slowly", 142, 12, 24, 48, priced=5),
-        "seo_audit": _audit(64, {"Indexability": 92, "Content": 58, "Images": 47, "Links": 75, "Ecommerce": 51, "Social": 60, "Technical": 63, "AI readiness": 40}, YOU_FINDINGS) | {"aeo": YOU_AEO, "site_kind": "shop", "platform": "shopify"},
+        "seo_audit": _audit(64, {"Indexability": 92, "Content": 58, "Images": 47, "Links": 75, "Ecommerce": 51, "Social": 60, "Technical": 63, "AI readiness": 40}, YOU_FINDINGS) | {"aeo": YOU_AEO, "site_kind": "shop", "platform": "shopify", **YOU_COVERAGE},
         "top_keywords": [{"keyword": "devon candles", "rank": 2, "volume": 320}, {"keyword": "soy wax melts", "rank": 7, "volume": 2900}],
     },
     "competitors": [
