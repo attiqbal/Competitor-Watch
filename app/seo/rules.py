@@ -964,12 +964,19 @@ def run_rules(f: PageFacts) -> list[Finding]:
     return out
 
 
+def _canon_key(url: str) -> str:
+    u = urlparse(url)
+    return f"{u.netloc.lower().removeprefix('www.')}{u.path.rstrip('/') or '/'}?{u.query}"
+
+
 def site_rules(pages: list[PageFacts]) -> list[tuple[str, Finding]]:
     """Rules that compare pages of the same site (CNT-03 duplicate titles, CNT-06 duplicate descriptions)."""
     out = []
     by_title: dict[str, list[str]] = {}
     by_desc: dict[str, list[str]] = {}
     for p in pages:
+        if p.canonicals and _canon_key(p.canonicals[0]) != _canon_key(p.final_url):
+            continue  # a copy that points Google at its main page isn't competing with it
         if p.title:
             by_title.setdefault(p.title.lower(), []).append(p.final_url)
         if p.meta_description:

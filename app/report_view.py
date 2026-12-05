@@ -203,6 +203,7 @@ def _normalise_audit(audit: dict | None) -> dict | None:
         "pages_checked": _num(audit.get("pages_checked")) or len(audit.get("pages") or []),
         "crawl": audit.get("crawl"),
         "lighthouse": audit.get("lighthouse"),
+        "basis": audit.get("score_basis"),
     }
 
 

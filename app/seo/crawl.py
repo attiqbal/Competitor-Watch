@@ -158,8 +158,24 @@ def crawl(site, *, max_pages: int | None = None, seconds: float = 900, known: di
         _visit(site, node, known.get(url))
         if node.facts is None:
             continue
-        noindex_links = "nofollow" in node.facts.meta_robots
-        targets = [l["href"] for l in node.facts.internal_links] + [h for _l, h in node.facts.hreflangs]
+        page = node
+        target = normalise(node.final_url or url)
+        if target != url:
+            # A redirect: the page lives at `target`. Count it once there, never once per address that redirects to it.
+            dest = nodes.get(target)
+            if dest is not None and dest.facts is not None:
+                node.facts = None  # already crawled (and its links followed)
+                continue
+            if dest is None:
+                dest = nodes[target] = Node(target)
+            dest.status, dest.final_url, dest.facts, dest.content_type = 200, node.final_url, node.facts, node.content_type
+            if node.depth is not None and (dest.depth is None or node.depth < dest.depth):
+                dest.depth = node.depth
+            dest.inlinks |= node.inlinks
+            node.facts = None
+            page = dest
+        noindex_links = "nofollow" in page.facts.meta_robots
+        targets = [l["href"] for l in page.facts.internal_links] + [h for _l, h in page.facts.hreflangs]
         for raw in targets:
             href = normalise(raw)
             if not crawlable(href, host):
@@ -167,9 +183,9 @@ def crawl(site, *, max_pages: int | None = None, seconds: float = 900, known: di
             child = nodes.get(href)
             if child is None:
                 child = nodes[href] = Node(href)
-            child.inlinks.add(url)
-            if child.depth is None and node.depth is not None and not noindex_links:
-                child.depth = node.depth + 1
+            child.inlinks.add(page.url)
+            if child.depth is None and page.depth is not None and not noindex_links:
+                child.depth = page.depth + 1
                 if child.status is None:
                     queue.append(href)
     pending = sum(1 for n in nodes.values() if n.status is None)
@@ -184,7 +200,9 @@ def crawl(site, *, max_pages: int | None = None, seconds: float = 900, known: di
 def _visit(site, node: Node, known: PageFacts | None) -> None:
     if known is not None and known.status not in rules.UNCHECKED_STATUSES:
         node.status, node.final_url, node.facts = known.status, known.final_url, known
-        node.hops = [("", 301)] * known.redirect_hops
+        # the sample fetch may have started from another address (http, or www/non-www before the audit rebased);
+        # only count its redirects if this address really is the one that redirected
+        node.hops = [] if normalise(known.final_url or node.url) == node.url else [("", 301)] * max(1, known.redirect_hops)
         return
     try:
         resp = site.get(node.url)
@@ -238,6 +256,19 @@ def _topic(n: Node, brand: str) -> tuple[str, ...]:
         return ()  # articles and comparisons don't compete with the landing page for the same search
     core = tuple(sorted({w for w in words if w not in STOP and w not in MODIFIERS and len(w) > 1}))
     return core
+
+
+_LANG_DIR = re.compile(r"^[a-z]{2,3}(?:[-_][a-z0-9]{2,4})?$", re.I)
+
+
+def _language(n: Node) -> str:
+    """The page's language: a /fr/ or /en-gb/ path prefix if there is one, else the <html lang> value."""
+    first = urlparse(n.final_url or n.url).path.strip("/").split("/", 1)[0]
+    lang = (n.facts.lang if n.facts else None) or ""
+    codes = [l.lower() for l, _h in (n.facts.hreflangs if n.facts else [])] + [lang.lower()]
+    if first and _LANG_DIR.match(first) and any(c == first.lower() or c.startswith(first.lower() + "-") for c in codes):
+        return first.lower()
+    return lang.split("-", 1)[0].lower()
 
 
 def _ex(urls, k=3) -> str:
@@ -358,13 +389,14 @@ def findings(result: CrawlResult, brand: str = "") -> list[rules.Finding]:
             continue
         t = _topic(n, brand.lower())
         if t:
-            groups.setdefault(t, []).append(n)
+            # translations of a page answer searches in another language: they don't compete with each other
+            groups.setdefault((_language(n),) + t, []).append(n)
     canni = [(t, g) for t, g in groups.items() if len(g) >= 2]
     canni.sort(key=lambda x: -len(x[1]))
     if canni:
         t, g = canni[0]
-        more = f" Also: {'; '.join(' '.join(x) + f' ({len(y)} pages)' for x, y in canni[1:4])}." if len(canni) > 1 else ""
-        out.append(F("CRL-11", WARNING, f"{len(g)} pages compete for the same search ('{' '.join(t)}')",
+        more = f" Also: {'; '.join(' '.join(x[1:]) + f' ({len(y)} pages)' for x, y in canni[1:4])}." if len(canni) > 1 else ""
+        out.append(F("CRL-11", WARNING, f"{len(g)} pages compete for the same search ('{' '.join(t[1:])}')",
                      "Their addresses and titles target the same topic with different wording: " + _ex((n.url for n in g), 7) +
                      ". Google usually ranks one page per site for a search, so they split each other's chances (keyword "
                      "cannibalisation)." + more + " Confirm in Search Console > Performance > Queries > Pages.",

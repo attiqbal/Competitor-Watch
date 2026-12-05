@@ -14,7 +14,6 @@ import logging
 import re
 import xml.etree.ElementTree as ET
 from urllib.parse import urljoin, urlparse
-from urllib.robotparser import RobotFileParser
 
 import httpx
 from bs4 import BeautifulSoup
@@ -22,6 +21,7 @@ from bs4 import BeautifulSoup
 from app import config, fetch
 from app.intel import onpage
 from app.intel.tracking import page_extras
+from app.seo.robots import GoogleRobots
 
 log = logging.getLogger(__name__)
 
@@ -50,7 +50,7 @@ class Fetcher:
         self.client = fetch.make_client()
         self.refused = 0          # pages the site refused (429/503) even after backing off
         self.last_status: int | None = None
-        self.robots = RobotFileParser()
+        self.robots = GoogleRobots()
         try:
             r = self._get(urljoin(base_url, "/robots.txt"))
             self.robots.parse(r.text.splitlines() if r.status_code == 200 else [])

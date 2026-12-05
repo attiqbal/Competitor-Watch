@@ -17,12 +17,12 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
-from urllib.robotparser import RobotFileParser
 import xml.etree.ElementTree as ET
 
 import httpx
 
 from app import config, fetch
+from app.seo.robots import GoogleRobots
 from app.seo import aeo, crawl as crawler, rules, scoring, site_checks, vitals
 from app.seo.facts import PageFacts, extract, page_type_of
 
@@ -45,7 +45,7 @@ class Site:
         self.delay = config.CRAWL_DELAY_SECONDS if delay is None else delay
         # Named bot, signed where the store owner allowed it, paced per host (app/fetch.py).
         self.client = client or fetch.make_client(accept=BROWSER_ACCEPT)
-        self._robots: RobotFileParser | None = None
+        self._robots: GoogleRobots | None = None
         self._sitemap: list[str] | None = None
         self._llms: bool | None = None
         self.robots_found: bool | None = None
@@ -97,9 +97,9 @@ class Site:
             return None
 
     @property
-    def robots(self) -> RobotFileParser:
+    def robots(self) -> GoogleRobots:
         if self._robots is None:
-            self._robots = RobotFileParser()
+            self._robots = GoogleRobots()
             try:
                 r = self.get(self.base + "/robots.txt")
                 ok = r.status_code == 200 and "<html" not in r.text[:500].lower()
@@ -170,7 +170,7 @@ def _locs(xml_text: str) -> list[str]:
     return [el.text.strip() for el in root.iter() if el.tag.endswith("loc") and el.text]
 
 
-def _robots_facts(f: PageFacts, robots: RobotFileParser) -> None:
+def _robots_facts(f: PageFacts, robots: GoogleRobots) -> None:
     f.robots_disallows_googlebot = not robots.can_fetch("Googlebot", f.final_url)
     f.robots_blocked_ai_search = [b for b in rules.AI_SEARCH_BOTS if not robots.can_fetch(b, f.final_url)]
     f.robots_blocked_ai_training = [b for b in rules.AI_TRAINING_BOTS if not robots.can_fetch(b, f.final_url)]
@@ -243,7 +243,7 @@ def audit_html(url: str, html: str, status: int = 200, headers: dict | None = No
     """Audit HTML you already have. No network. Page-level rules only (plus robots if given)."""
     f = extract(url, url, status, html, headers)
     if robots_txt is not None:
-        rp = RobotFileParser()
+        rp = GoogleRobots()
         rp.parse(robots_txt.splitlines())
         _robots_facts(f, rp)
     _apply_context(f, context)
@@ -688,13 +688,19 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
                                lighthouse=has_lh, site_facts=site_facts, backlinks_measured=backlinks is not None,
                                backlinks_reason=backlinks_reason, links_checked=links_checked)
         partial = bool(missing_types) or not checked
+        # a crawl that read under a quarter of the pages it found can't support a grade word like "Good"
+        basis = None
+        if crawl_summary and not crawl_summary["finished"] and crawl_summary["html_pages"] < 0.25 * max(1, crawl_summary["discovered"]):
+            basis = (f"Based on {crawl_summary['html_pages']} of {crawl_summary['discovered']} pages found "
+                     f"(stopped because {crawl_summary['stopped_because']}). Treat it as provisional.")
         return {
             "url": site.base,
             "rule_version": rules.RULE_VERSION,
             "site_kind": kind,
             "platform": platform,
             "score": overall,
-            "grade": grade(overall),
+            "grade": "Provisional" if basis else grade(overall),
+            "score_basis": basis,
             # partial: a kind of page (e.g. every product page) couldn't be read, so its checks aren't in the score
             "partial": partial,
             # coverage: every area and whether it was measured; the score is built only from measured areas

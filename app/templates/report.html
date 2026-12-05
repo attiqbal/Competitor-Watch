@@ -364,6 +364,7 @@
       </div>
       {% endif %}
     </div>
+    {% if a.basis %}<p class="small" style="margin:12px 0 0"><span class="badge warn">Provisional</span> {{ a.basis }}</p>{% endif %}
     {% if a.coverage %}
     {% set cv = a.coverage %}
     <div class="coverage" style="margin:12px 0 0">

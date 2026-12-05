@@ -310,3 +310,71 @@ def test_www_resolve_reads_the_redirect_target():
     assert site_checks.www_resolve(Stub(200, None), "https://www.w.com")["redirects"] is False
     # redirect to itself (another path on the other host) doesn't count
     assert site_checks.www_resolve(Stub(301, "/home"), "https://w.com")["redirects"] is False
+
+
+def test_robots_txt_most_specific_rule_wins_like_google():
+    from app.seo.robots import GoogleRobots
+    r = GoogleRobots()
+    r.parse(["User-agent: *", "Allow: /", "Disallow: /go/", "Disallow: /*.pdf$", "Allow: /go/ok",
+             "User-agent: Googlebot-Image", "Disallow: /"])
+    assert r.can_fetch("Googlebot", "https://x.com/") and r.can_fetch("Googlebot", "https://x.com/about")
+    assert not r.can_fetch("Googlebot", "https://x.com/go/?ul=hi")  # urllib's first-match reading says yes
+    assert r.can_fetch("Googlebot", "https://x.com/go/ok")           # longer Allow beats shorter Disallow
+    assert not r.can_fetch("Googlebot", "https://x.com/a/file.pdf") and r.can_fetch("Googlebot", "https://x.com/file.pdf?x=1")
+    assert not r.can_fetch("Googlebot-Image", "https://x.com/") and r.can_fetch("Googlebot-Image", "https://x.com/robots.txt")
+    assert r.can_fetch("CompetitorWatchBot/0.1 (+https://x)", "https://x.com/about")
+    tie = GoogleRobots()
+    tie.parse(["User-agent: *", "Disallow: /page", "Allow: /page"])
+    assert tie.can_fetch("Googlebot", "https://x.com/page")  # Allow wins a tie
+
+
+def test_crawl_obeys_robots_and_counts_redirected_pages_once(fake):
+    fake.pages["/robots.txt"] = "User-agent: *\nAllow: /\nDisallow: /go/\n"
+    fake.pages["/"] = fake.pages["/"].replace("</main>", "<a href='/go/?ul=hi'>hi</a><a href='/r1'>r1</a><a href='/r2'>r2</a></main>")
+    fake.redirects.update({"/go/?ul=hi": ("/?ul=hi", 302), "/r1": ("/about", 301), "/r2": ("/about", 301)})
+    out = run(fake)
+    assert out["crawl"]["finished"] is True
+    urls = [p["url"] for p in out["pages"]]
+    assert not any("/go/" in u or "ul=hi" in u for u in urls)          # blocked by the more specific Disallow
+    assert sum(1 for u in urls if u.rstrip("/") == fake.url + "/about") == 1, urls  # three addresses, one page
+    titles = [x for x in out["findings"] if x["rule"] == "CNT-03"]
+    assert not titles
+
+
+def test_known_page_reached_after_rebase_is_not_a_redirect():
+    from app.seo.facts import extract
+    f = extract("https://www.x.com/", "https://www.x.com/", 200, page("Home", "<p>hi</p>"), {})
+    f.redirect_hops = 1  # the first fetch started at https://x.com/
+    n = crawl.Node("https://www.x.com/")
+    crawl._visit(None, n, f)
+    assert n.hops == [] and n.facts is f
+    moved = crawl.Node("https://www.x.com/old")
+    crawl._visit(None, moved, f)
+    assert moved.hops  # this address really did redirect
+
+
+def test_translations_do_not_compete_with_each_other():
+    from app.seo.facts import extract
+
+    def node(path, lang, alts):
+        head = "".join(f'<link rel="alternate" hreflang="{c}" href="https://x.com{p}">' for c, p in alts)
+        html = page("IELTS mock test", f"<p>{LONG} {path}</p>", extra_head=head).replace('lang="en"', f'lang="{lang}"')
+        n = crawl.Node("https://x.com" + path, depth=1, status=200, final_url="https://x.com" + path)
+        n.facts = extract(n.url, n.url, 200, html, {})
+        return n
+    alts = [("en", "/ielts-mock-test"), ("hi", "/hi/ielts-mock-test"), ("ur", "/ur/ielts-mock-test")]
+    nodes = [node("/ielts-mock-test", "en", alts), node("/hi/ielts-mock-test", "hi", alts), node("/ur/ielts-mock-test", "ur", alts)]
+    res = crawl.CrawlResult(nodes={n.url: n for n in nodes}, max_pages=10, finished=True, stopped_because=None, seconds=1,
+                            discovered=3, sitemap_urls=0)
+    assert not [x for x in crawl.findings(res) if x.rule == "CRL-11"]
+    nodes.append(node("/ielts-practice-test", "en", []))
+    res.nodes = {n.url: n for n in nodes}
+    canni = [x for x in crawl.findings(res) if x.rule == "CRL-11"]
+    assert canni and "2 pages" in canni[0].title and "/hi/" not in canni[0].detail
+
+
+def test_thin_crawl_gets_a_provisional_grade(fake):
+    out = run(fake, max_crawl_pages=2)
+    assert out["grade"] == "Provisional" and "Based on 2 of" in out["score_basis"]
+    full = run(fake)
+    assert full["grade"] != "Provisional" and full["score_basis"] is None
