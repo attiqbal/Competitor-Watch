@@ -17,12 +17,14 @@ def start(token: str, url: str, manual_competitors: list[str] | None = None) -> 
     threading.Thread(target=run, args=(token, url, manual_competitors), daemon=True).start()
 
 
-def run(token: str, url: str, manual_competitors: list[str] | None = None) -> None:
+def run(token: str, url: str, manual_competitors: list[str] | None = None,
+        removed: list[str] | None = None, confirmed: bool = False) -> None:
     try:
         row = db.get_report(token) or {}
         # The account's own Shopify crawler-access signatures, used only inside this report (app/fetch.py).
         with fetch.run_scope(signatures=crawl_access.for_user(row.get("user_id"))):
-            report = intel_report.run(url, manual_competitors, progress=lambda msg: db.update_report(token, progress=msg))
+            report = intel_report.run(url, manual_competitors, progress=lambda msg: db.update_report(token, progress=msg),
+                                      removed=removed, confirmed=confirmed)
         db.update_report(token, status="done", progress="Done", data=report)
         owner = (db.get_report(token) or {}).get("user_id")
         if owner:

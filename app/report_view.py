@@ -534,5 +534,9 @@ def build(data: dict) -> dict:
         "price_matches": data.get("price_matches") or [],
         "evidence": data.get("evidence") or [],
         "excluded": data.get("excluded_sites") or [],
+        "suggestions": [c for c in data.get("other_candidates") or [] if c.get("domain")],
+        "removed": data.get("removed_competitors") or [],
+        "confirmed": bool(data.get("confirmed_competitors")),
+        "market_keywords": data.get("market_keywords") or [],
         "grounding": advice.get("grounding") or None,
     }

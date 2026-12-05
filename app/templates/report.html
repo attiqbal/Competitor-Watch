@@ -213,6 +213,48 @@
       <ul class="list-plain" style="margin-top:8px">{% for e in v.excluded %}<li><b class="nowrap">{{ e.domain }}</b><span class="muted small">{{ e.reason }}</span></li>{% endfor %}</ul>
     </details>
     {% endif %}
+
+    {# ---------- confirm / change competitors ---------- #}
+    <div class="comp-edit" id="competitors-edit">
+      <div class="comp-edit-head">
+        <div>
+          <h3>{% if v.confirmed %}Your chosen competitors{% else %}Are these the right competitors?{% endif %}</h3>
+          <p class="muted small">{% if v.confirmed %}You picked this list. Change it any time; the report is rebuilt with your choice.{% else %}We picked them from Google data. Untick any that aren't real rivals, add ones we missed, and we'll rebuild the report. It won't use up one of your monthly reports.{% endif %}</p>
+        </div>
+      </div>
+      <form method="post" action="/r/{{ token }}/competitors" class="comp-edit-form">
+        {% if v.competitors %}
+        <fieldset><legend class="small">Keep</legend>
+          {% for r in v.competitors %}
+          <label class="check comp-opt"><input type="checkbox" name="keep" value="{{ r.domain }}" checked>
+            <span><b>{{ r.domain }}</b>{% if r.why_competitor %}<span class="muted tiny">{{ r.why_competitor }}</span>{% endif %}</span></label>
+          {% endfor %}
+        </fieldset>
+        {% endif %}
+        {% if v.suggestions %}
+        <fieldset><legend class="small">Also found</legend>
+          {% for c in v.suggestions %}
+          <label class="check comp-opt"><input type="checkbox" name="add" value="{{ c.domain }}">
+            <span><b>{{ c.domain }}</b>{% if c.why_competitor %}<span class="muted tiny">{{ c.why_competitor }}</span>{% endif %}</span></label>
+          {% endfor %}
+        </fieldset>
+        {% endif %}
+        {% set giants = v.excluded|selectattr("traffic")|list %}
+        {% if giants %}
+        <fieldset><legend class="small">Bigger sites we left out</legend>
+          {% for e in giants %}
+          <label class="check comp-opt"><input type="checkbox" name="add" value="{{ e.domain }}">
+            <span><b>{{ e.domain }}</b><span class="muted tiny">{{ e.reason|capitalize }}</span></span></label>
+          {% endfor %}
+        </fieldset>
+        {% endif %}
+        <label class="small" for="extra-comps"><b>Add a competitor</b> <span class="muted">(website addresses, one per line)</span></label>
+        <textarea id="extra-comps" name="extra" rows="2" placeholder="rivalshop.co.uk"></textarea>
+        {% if v.removed %}<p class="muted tiny">You removed: {{ v.removed|join(", ") }}. We won't suggest them again unless you add them back.</p>{% endif %}
+        <button class="btn" type="submit">{{ icon("refresh", 16) }} Update competitors</button>
+        <span class="muted tiny">Up to 6. Takes a minute or two.</span>
+      </form>
+    </div>
   </section>
 
   {# ---------- fixes ---------- #}
