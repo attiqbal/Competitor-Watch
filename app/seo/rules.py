@@ -753,7 +753,7 @@ def og_size(f: PageFacts):
     except ValueError:
         return []
     if w and h and w / h < 1.5:
-        return F("SOC-02", TIP, f"Social image is {'portrait' if h > w else 'nearly square'} ({w}×{h})",
+        return F("SOC-02", TIP, f"Social image is {'portrait' if h > w else 'square' if h == w else 'not wide enough'} ({w}×{h})",
                  "Facebook, LinkedIn and X show link previews as a wide 1.91:1 box, so this image will be cropped.",
                  "Use a landscape image of 1200×630.", "Online Store > Preferences > Social sharing image.")
     if w and h and (w < 1200 or h < 630):

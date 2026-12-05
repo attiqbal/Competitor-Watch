@@ -688,9 +688,9 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
                                lighthouse=has_lh, site_facts=site_facts, backlinks_measured=backlinks is not None,
                                backlinks_reason=backlinks_reason, links_checked=links_checked)
         partial = bool(missing_types) or not checked
-        # a crawl that read under a quarter of the pages it found can't support a grade word like "Good"
+        # a crawl that read under half of the pages it found can't support a grade word like "Good"
         basis = None
-        if crawl_summary and not crawl_summary["finished"] and crawl_summary["html_pages"] < 0.25 * max(1, crawl_summary["discovered"]):
+        if crawl_summary and not crawl_summary["finished"] and crawl_summary["html_pages"] < 0.5 * max(1, crawl_summary["discovered"]):
             basis = (f"Based on {crawl_summary['html_pages']} of {crawl_summary['discovered']} pages found "
                      f"(stopped because {crawl_summary['stopped_because']}). Treat it as provisional.")
         return {

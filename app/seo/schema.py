@@ -143,6 +143,8 @@ def validate(items: list[dict]) -> list[dict]:
             for kind in _types(item):
                 if kind in OFFER_TYPES and not (parents & PRICED_PARENTS or item.get("itemOffered")):
                     continue  # e.g. an Offer on an Organization or Course: Google shows no price for it
+                if kind == "Product" and "ProductGroup" in parents:
+                    continue  # a variant inherits name, brand, description from its ProductGroup; its offers are still checked
                 if kind in RULES:
                     _check(item, kind, out, seen)
                 elif kind in LOCAL_SUBTYPES and kind != "OnlineStore":

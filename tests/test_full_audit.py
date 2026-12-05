@@ -426,3 +426,16 @@ def test_local_business_not_suggested_when_organization_has_the_address():
     f = extract("https://x.com/", "https://x.com/", 200, page("Home", "<address>1 High St</address>", extra_head=ld), {})
     f.site_kind, f.page_type = "site", "home"
     assert checks.local_business(f) == []
+
+
+def test_variants_inherit_from_their_product_group():
+    group = {"@type": "ProductGroup", "name": "Hoodie", "description": "d", "brand": "W", "productGroupID": "1", "variesBy": "size",
+             "hasVariant": [{"@type": "Product", "sku": "s", "offers": {"@type": "Offer", "price": "£5", "priceCurrency": "GBP"}}]}
+    issues = schema.validate([group])
+    assert not [i for i in issues if i["type"] == "Product"]
+    assert ("Offer", "price", "error") in {(i["type"], i["property"], i["level"]) for i in issues}
+
+
+def test_half_read_crawl_is_still_provisional(fake):
+    out = run(fake, max_crawl_pages=5)
+    assert out["crawl"]["html_pages"] < out["crawl"]["discovered"] / 2 and out["grade"] == "Provisional"

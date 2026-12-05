@@ -753,7 +753,7 @@
     const w = parseInt(f.og["og:image:width"] || 0, 10), h = parseInt(f.og["og:image:height"] || 0, 10);
     if (!Number.isFinite(w) || !Number.isFinite(h)) return [];
     if (w && h && w / h < 1.5)
-      return F("SOC-02", TIP, `Social image is ${h > w ? "portrait" : "nearly square"} (${w}×${h})`,
+      return F("SOC-02", TIP, `Social image is ${h > w ? "portrait" : h === w ? "square" : "not wide enough"} (${w}×${h})`,
         "Facebook, LinkedIn and X show link previews as a wide 1.91:1 box, so this image will be cropped.",
         "Use a landscape image of 1200×630.", "Online Store > Preferences > Social sharing image.");
     if (w && h && (w < 1200 || h < 630))
@@ -1022,6 +1022,7 @@
         done.add(it);
         for (const k of typesOfItem(it)) {
           if (OFFER_TYPES.has(k) && ![...parents].some((p) => PRICED_PARENTS.has(p)) && !it.itemOffered) continue;
+          if (k === "Product" && parents.has("ProductGroup")) continue; // variants inherit from their ProductGroup
           if (SCHEMA_RULES[k]) checkSchema(it, k, out, seen);
           else if (LOCAL_SUBTYPES.has(k)) checkSchema(it, "LocalBusiness", out, seen);
         }
