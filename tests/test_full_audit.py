@@ -1,0 +1,233 @@
+"""Full-site crawl, site-wide checks, Lighthouse parsing, structured-data validation and the coverage-aware score."""
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from app import config
+from app.seo import audit, crawl, schema, scoring, site_checks, vitals
+
+LONG = " ".join(f"word{i}" for i in range(220))
+
+
+def page(title, body, extra_head="", canonical=None):
+    can = f'<link rel="canonical" href="{canonical}">' if canonical else ""
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{title}</title>'
+            f'<meta name="description" content="{title} description that is long enough to be useful for searchers.">'
+            f'<meta name="viewport" content="width=device-width, initial-scale=1">{can}{extra_head}</head>'
+            f"<body><main><h1>{title}</h1>{body}</main></body></html>")
+
+
+class FakeSite:
+    """A small brochure site with planted problems a full crawl should find."""
+
+    def __init__(self):
+        self.pages = {}
+        site = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                path = self.path
+                if path in site.redirects:
+                    self.send_response(site.redirects[path][1])
+                    self.send_header("Location", site.redirects[path][0])
+                    self.end_headers()
+                    return
+                body = site.pages.get(path)
+                if body is None:
+                    if site.soft404:
+                        body = page("Oops", "<p>Sorry</p>")
+                    else:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                ctype = "application/xml" if path.endswith(".xml") else "text/plain" if path.endswith(".txt") else "text/html; charset=utf-8"
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.end_headers()
+                self.wfile.write(body.encode())
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.redirects = {}
+        self.soft404 = False
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+
+
+@pytest.fixture
+def fake():
+    s = FakeSite()
+    u = s.url
+    nav = ('<a href="/ielts-practice-test">IELTS practice test</a><a href="/ielts-mock-test">IELTS mock test</a>'
+           '<a href="/ielts-online-test">IELTS online test</a><a href="/about">About</a><a href="/old-page">Old</a>'
+           '<a href="/moved">Moved</a><a href="/level1">Guides</a><a href="/copy-a">A</a><a href="/copy-b">B</a>')
+    s.pages = {
+        "/": page("Mock Test Room", f"<p>{LONG}</p>{nav}"),
+        "/ielts-practice-test": page("IELTS Practice Test Online", f"<p>Practice {LONG}</p><a href='/'>Home</a>"),
+        "/ielts-mock-test": page("IELTS Mock Test", f"<p>Mock {LONG} extra</p><a href='/'>Home</a>"),
+        "/ielts-online-test": page("IELTS Online Test Free", f"<p>Online {LONG} more</p><a href='/'>Home</a>"),
+        "/about": page("About us", "<p>We help students prepare.</p><a href='/'>Home</a>",
+                       extra_head='<link rel="alternate" hreflang="fr" href="/fr/about">'),
+        "/fr/about": page("A propos", "<p>Nous aidons.</p>"),
+        "/final": page("Final page", "<p>Where the redirects end.</p><a href='/'>Home</a>"),
+        "/level1": page("Level 1", "<a href='/level2'>Next</a>"),
+        "/level2": page("Level 2", "<a href='/level3'>Next</a>"),
+        "/level3": page("Level 3", "<a href='/level4'>Next</a>"),
+        "/level4": page("Level 4", f"<p>{LONG}</p>"),
+        "/copy-a": page("Copy A", "<p>" + "the same words again and again " * 20 + "</p>").replace("<h1>Copy A", "<h1>Copy"),
+        "/copy-b": page("Copy B", "<p>" + "the same words again and again " * 20 + "</p>").replace("<h1>Copy B", "<h1>Copy"),
+        "/orphan": page("Orphan page", "<p>Nobody links here.</p>"),
+        "/hidden": page("Hidden", "<p>noindex</p>", extra_head='<meta name="robots" content="noindex">'),
+        "/robots.txt": f"User-agent: *\nDisallow: /private\nNoindex: /x\n",
+        "/sitemap.xml": ('<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+                         "".join(f"<url><loc>{u}{p}</loc></url>" for p in ("/", "/about", "/orphan", "/hidden", "/moved")) + "</urlset>"),
+    }
+    s.redirects = {"/moved": ("/moved-again", 302), "/moved-again": ("/final", 301)}
+    yield s
+    s.close()
+
+
+def run(site, **kw):
+    config.CRAWL_DELAY_SECONDS = 0
+    return audit.audit_site(site.url, with_vitals=False, delay=0, crawl=True, **kw)
+
+
+def test_full_crawl_finds_site_wide_problems(fake):
+    out = run(fake)
+    rules_found = {x["rule"] for x in out["findings"]}
+    by_rule = {}
+    for x in out["findings"]:
+        by_rule.setdefault(x["rule"], []).append(x)
+    assert out["crawl"]["finished"] is True and out["crawl"]["html_pages"] >= 14
+    assert {"CRL-02", "CRL-03", "CRL-04", "CRL-05", "CRL-07", "CRL-09", "CRL-11", "CRL-12", "IDX-17", "LNK-01"} <= rules_found
+    assert "/orphan" in by_rule["CRL-04"][0]["detail"]
+    assert "ielts" in by_rule["CRL-11"][0]["title"] and "3 pages" in by_rule["CRL-11"][0]["title"]
+    assert "/level4" in by_rule["CRL-05"][0]["detail"]
+    assert any("noindex" in x["detail"] and "redirect" in x["detail"] for x in by_rule["CRL-07"])
+    assert any("temporary" in x["title"] for x in by_rule["CRL-03"])
+    # page rules ran on crawled pages beyond the sample, and counts are aggregated across pages
+    assert out["pages_checked"] >= 14
+    assert all("pages_affected" in x for x in out["findings"])
+    # nothing about speed or backlinks was measured, so the coverage says so and the score isn't "complete"
+    cov = {a["key"]: a for a in out["coverage"]["areas"]}
+    assert cov["pages"]["status"] == "measured" and cov["speed"]["status"] == "not_measured"
+    assert out["score_complete"] is False and "Speed" not in out["category_scores"]
+
+
+def test_orphans_not_claimed_when_crawl_is_capped(fake):
+    out = run(fake, max_crawl_pages=3)
+    assert out["crawl"]["finished"] is False and "3-page limit" in out["crawl"]["stopped_because"]
+    assert "CRL-04" not in {x["rule"] for x in out["findings"]}
+    assert {a["key"]: a["status"] for a in out["coverage"]["areas"]}["pages"] == "partial"
+
+
+def test_soft_404_and_robots_errors(fake):
+    fake.soft404 = True
+    out = run(fake, max_crawl_pages=2)
+    rules_found = {x["rule"] for x in out["findings"]}
+    assert "IDX-16" in rules_found and "IDX-17" in rules_found
+
+
+def test_robots_problems_and_registrable():
+    assert site_checks.robots_problems("Disallow: /a\nUser-agent: *\nFoo: bar\nnonsense") == [
+        "line 1: disallow before any User-agent line (ignored by Google)", "line 3: unknown directive 'foo'",
+        "line 4: 'nonsense' isn't a directive"]
+    assert site_checks.registrable("www.teamsupply.uk") == "teamsupply.uk"
+    assert site_checks.registrable("shop.acme.co.uk") == "acme.co.uk"
+    assert site_checks.registrable("mocktestroom.com") == "mocktestroom.com"
+
+
+def test_site_check_findings():
+    f = {r.rule for r in site_checks.findings({
+        "tls": {"valid": True, "days_left": 5, "protocol": "TLSv1.3", "http2": False},
+        "www": {"other": "https://www.x.com/", "status": 200, "redirects": False}, "soft404_status": 200,
+        "robots_problems": [], "sitemap_in_robots": False, "sitemap": {"errors": [], "http_urls": 3, "too_big": []},
+        "email_dns": {"spf": True, "dmarc": False}, "domain_age": {"registered": "2026-06-01", "months": 6}})}
+    assert f == {"SEC-04", "TEC-21", "IDX-15", "IDX-16", "IDX-17", "IDX-18", "SEC-06", "OFF-01"}
+    assert site_checks.findings({"tls": {"valid": True, "days_left": 80, "protocol": "TLSv1.3", "http2": True},
+                                 "domain_age": {"registered": "2015-01-01", "months": 140}}) == []
+
+
+def test_authority_findings():
+    assert scoring.authority_findings({"referring_domains": 4})[0].severity == "warning"
+    assert scoring.authority_findings({"referring_domains": 25})[0].severity == "tip"
+    assert "Competitors" in scoring.authority_findings({"referring_domains": 40}, [120, 90, 150])[0].title
+    assert scoring.authority_findings({"referring_domains": 400}) == []
+    assert scoring.authority_findings(None) == []
+
+
+def test_backlinks_from_context_measure_authority(fake):
+    out = run(fake, max_crawl_pages=2, backlinks={"referring_domains": 3, "backlinks": 9, "domain_rank": 1})
+    assert "OFF-02" in {x["rule"] for x in out["findings"]} and "Authority" in out["category_scores"]
+    assert {a["key"]: a["status"] for a in out["coverage"]["areas"]}["authority"] == "partial"  # no domain age in tests
+
+
+def test_score_uses_spread_and_only_measured_categories():
+    one = [{"category": "Content", "severity": "warning", "pages_affected": 1}]
+    every = [{"category": "Content", "severity": "warning", "pages_affected": 100}]
+    m = set(scoring.WEIGHTS) - {"Speed"}
+    assert scoring.category_scores(one, 100, m)["Content"] > scoring.category_scores(every, 100, m)["Content"]
+    assert scoring.category_scores([], 1, m)["Speed"] is None
+    cats = scoring.category_scores(every, 100, m)
+    assert scoring.site_score(cats, "site") < 100
+
+
+def test_aggregate_merges_same_issue_across_pages():
+    x = {"rule": "IMG-01", "severity": "warning", "title": "3 images without alt text", "category": "Images"}
+    y = {**x, "title": "7 images without alt text"}
+    agg = scoring.aggregate([("u1", "other", [x]), ("u2", "other", [y])], [])
+    assert len(agg) == 1 and agg[0]["pages_affected"] == 2 and agg[0]["examples"] == ["u1", "u2"]
+
+
+def test_topic_grouping():
+    n = crawl.Node("https://x.com/ielts-mock-test-december-2026", final_url="https://x.com/ielts-mock-test-december-2026")
+    assert crawl._topic(n, "") == ("ielts",)
+    n2 = crawl.Node("https://x.com/ielts-listening-practice", final_url="https://x.com/ielts-listening-practice")
+    assert crawl._topic(n2, "") == ("ielts", "listening")
+
+
+def test_schema_validation():
+    issues = schema.validate([{"@type": "Product", "name": "X", "offers": {"@type": "Offer", "price": "£5"}},
+                              {"@type": "FAQPage"}, {"@type": "Course", "name": "IELTS"}])
+    msgs = {(i["type"], i["property"], i["level"]) for i in issues}
+    assert ("Offer", "priceCurrency or priceSpecification", "error") in msgs
+    assert ("Offer", "price", "error") in msgs  # "£5" isn't a number
+    assert ("FAQPage", "mainEntity", "error") in msgs and ("Course", "description", "error") in msgs
+    assert ("Product", "image", "warning") in msgs
+
+
+def test_lighthouse_summary_lists_failed_audits_and_savings():
+    lh = {"lighthouseVersion": "12.0", "categories": {
+        "performance": {"score": 0.62, "auditRefs": [{"id": "render-blocking-resources", "weight": 0}]},
+        "seo": {"score": 0.92, "auditRefs": [{"id": "link-text", "weight": 1}, {"id": "document-title", "weight": 1},
+                                              {"id": "structured-data", "weight": 0}]},
+        "accessibility": {"score": 0.81, "auditRefs": [{"id": "color-contrast", "weight": 7}]},
+        "best-practices": {"score": 1.0, "auditRefs": []}},
+        "audits": {
+            "link-text": {"title": "Links do not have descriptive text", "score": 0, "scoreDisplayMode": "binary"},
+            "document-title": {"title": "Document has a title", "score": 1, "scoreDisplayMode": "binary"},
+            "structured-data": {"title": "Structured data is valid", "score": None, "scoreDisplayMode": "manual"},
+            "color-contrast": {"title": "Low contrast text", "score": 0, "scoreDisplayMode": "binary"},
+            "render-blocking-resources": {"title": "Eliminate render-blocking resources", "score": 0.3,
+                                          "details": {"type": "opportunity", "overallSavingsMs": 1450}},
+            "first-contentful-paint": {"numericValue": 2900}, "total-blocking-time": {"numericValue": 640}}}
+    out = vitals.parse({"lighthouseResult": lh})["lighthouse"]
+    assert (out["performance"], out["seo"], out["accessibility"], out["best_practices"]) == (62, 92, 81, 100)
+    assert out["failed"]["seo"] == [{"id": "link-text", "title": "Links do not have descriptive text"}]
+    assert out["failed"]["accessibility"][0]["id"] == "color-contrast"
+    assert out["opportunities"][0] == {"id": "render-blocking-resources", "title": "Eliminate render-blocking resources", "savings_ms": 1450}
+    assert out["fcp_ms"] == 2900 and out["tbt_ms"] == 640
+
+
+def test_speed_not_measured_is_reported_not_scored(monkeypatch):
+    monkeypatch.setattr(vitals.config, "env", lambda k, d="": "0" if k == "SEO_OUTSIDE_CHECKS" else d)
+    data, why = vitals.measure("https://example.com")
+    assert data is None and "turned off" in why

@@ -282,15 +282,18 @@ def test_pagespeed_parse_field_and_lab():
 
 def test_audit_site_on_local_shop(shop):
     from app import config
-    from app.seo import audit_site
+    from app.seo import audit, audit_site
     config.CRAWL_DELAY_SECONDS = 0
     shop.set_product("lavender", "Lavender Candle", "20.00")
     out = audit_site(shop.url, with_vitals=False, delay=0)
     assert [p["type"] for p in out["pages"]] == ["home", "product"]
     assert 0 <= out["score"] <= 100 and out["grade"] in ("Good", "Needs work", "Poor")
-    assert set(out["category_scores"]) == set(rules.CATEGORIES.values())
+    # speed and authority weren't measured (no speed test, no backlink data), so they have no score
+    assert set(out["category_scores"]) == set(rules.CATEGORIES.values()) - {"Speed", "Authority"}
+    cov = {a["key"]: a["status"] for a in out["coverage"]["areas"]}
+    assert cov["speed"] == "not_measured" and cov["authority"] == "not_measured" and not out["coverage"]["complete"]
     assert any(f["rule"] == "TEC-01" for f in out["findings"])  # fake shop has no viewport tag
-    assert out["rules_checked"] == len(rules.IMPLEMENTED)
+    assert out["rules_checked"] == len(rules.IMPLEMENTED) + len(audit.SITE_RULES)
 
 
 def test_non_shopify_page_types():

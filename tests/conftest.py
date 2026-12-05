@@ -9,6 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["ENABLE_SCHEDULER"] = "0"
 os.environ["CRAWL_DELAY_SECONDS"] = "0"
+os.environ["SEO_OUTSIDE_CHECKS"] = "0"  # no TLS handshakes, DNS or RDAP lookups to real hosts from tests
 for key in ("RESEND_API_KEY", "ANTHROPIC_API_KEY", "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"):
     os.environ[key] = ""
 
