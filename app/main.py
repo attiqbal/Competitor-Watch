@@ -15,7 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import account, admin, billing, config, crawl_access, crawler, db, demo, emailer, fetch, jobs, observability, plans, progress, report_view, security, seo, tasks
+from app import account, admin, ai_answers, billing, config, crawl_access, crawler, db, demo, emailer, fetch, jobs, observability, plans, progress, report_view, security, seo, tasks
+from app.intel import ai_watch
 from app.seo import api as seo_api
 from app.web import current_user, flash, message, render, require_user, templates
 
@@ -58,6 +59,7 @@ app.include_router(account.router)
 app.include_router(crawl_access.router)
 app.include_router(admin.router)
 app.include_router(seo_api.router)
+app.include_router(ai_answers.router)
 
 
 # ---------- the main flow ----------
@@ -416,6 +418,9 @@ def dashboard(request: Request):
         last_checked=max(checked) if checked else None,
         max_competitors=plans.for_user(user).competitors,
         email_on=bool(config.RESEND_API_KEY),
+        ai_answers=ai_watch.summary(user),
+        ai_questions=ai_watch.questions_for(user),
+        ai_limit=ai_watch.question_limit(user),
         results=progress.summary(user["id"]),
         rank_cap=plans.for_user(user).rank_keywords,
         can_recheck=progress.can_recheck_now(user["id"]),

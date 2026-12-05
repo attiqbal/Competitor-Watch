@@ -163,6 +163,12 @@ SAMPLE = {
                 "gemini": {"mentioned": []},
                 "google_ai_overview": {"mentioned": ["saltmarshandsage.co.uk"]}}},
         ],
+        "often_named_elsewhere": [{"brand": "Neom", "answers": 5}, {"brand": "Jo Malone", "answers": 4}],
+        "often_cited_elsewhere": [{"domain": "goodhousekeeping.com", "answers": 4}, {"domain": "reddit.com", "answers": 3}],
+        "advice": [
+            {"title": "Get into the articles AI quotes", "detail": "AI answers to your buyers' questions lean on goodhousekeeping.com (4 answers). Contact the writers of those round-ups with a product sample and a one-line reason you belong in them.", "why": "Sample data."},
+            {"title": "Answer your buyers' questions on your own pages", "detail": "You weren't named for: \"Candle gift set for mum under £40\". Write a short guide that answers it directly in the first two sentences.", "why": "Sample data."},
+        ],
     },
     "price_matches": [
         {"your_product": "Lavender & Cedar Candle 200g", "your_price": 24, "competitor": "fernwickcandles.co.uk", "their_product": "Lavender Fields Candle 220g", "their_price": 28, "currency": "GBP", "diff_pct": -14},
