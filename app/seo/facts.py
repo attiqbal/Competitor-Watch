@@ -106,6 +106,40 @@ class PageFacts:
     ai_shelf_topics: list[str] = field(default_factory=list)          # categories the owner wants AI answers for (AIR-06)
     merchant_center: bool | None = None              # owner-confirmed Google Merchant Center feed (AIR-07)
 
+    # Fuller-audit facts (Dec 2026 benchmark against Semrush, Ahrefs, Screaming Frog, Sitebulb, Lighthouse, SEOptimer)
+    headers: dict[str, str] = field(default_factory=dict)  # lower-cased response headers we judge (security, caching)
+    response_ms: int | None = None       # time to the full HTML response, as our crawler saw it
+    has_doctype: bool = True
+    charset_declared: bool = True
+    meta_refresh: str | None = None      # content of <meta http-equiv="refresh">
+    viewport_content: str = ""
+    meta_description_count: int = 0
+    h1_count: int = 0                    # every visible <h1>, duplicates included
+    iframes: int = 0
+    frames: bool = False                 # <frameset>/<frame>
+    plugins: int = 0                     # <object>/<embed>/<applet> (Flash and other dead plugins)
+    deprecated_tags: list[str] = field(default_factory=list)
+    text_ratio: float = 1.0              # visible text bytes / HTML bytes
+    link_count: int = 0                  # every <a href> on the page
+    internal_nofollow: int = 0           # internal links with rel=nofollow
+    http_internal_links: list[str] = field(default_factory=list)  # links to http:// pages of this site from an https page
+    scripts: list[str] = field(default_factory=list)              # external script URLs
+    stylesheets: list[str] = field(default_factory=list)          # stylesheet URLs
+    inline_emails: list[str] = field(default_factory=list)        # plain-text e-mail addresses (spam harvesting)
+    analytics: list[str] = field(default_factory=list)            # analytics tools found
+    schema_issues: list[dict] = field(default_factory=list)       # structured-data problems, app/seo/schema.py
+    microdata_types: list[str] = field(default_factory=list)
+    # Accessibility basics (WCAG 2.2 A/AA items that can be read from HTML; colour contrast needs a browser)
+    inputs_without_label: int = 0
+    buttons_without_name: int = 0
+    links_without_name: int = 0
+    iframes_without_title: int = 0
+    duplicate_ids: list[str] = field(default_factory=list)
+    positive_tabindex: int = 0
+    zoom_disabled: bool = False
+    has_address: bool = False            # a postal address in LocalBusiness data or a visible UK/US postcode
+    lighthouse: dict | None = None       # Lighthouse category scores and failed audits (app/seo/vitals.py)
+
 
 def platform_of(html: str, headers: dict, is_shopify: bool = False) -> str:
     """Which site builder the page runs on, so fixes can name the right settings screen."""
@@ -283,6 +317,7 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
             if el.name == "link" and "stylesheet" in [r.lower() for r in el.get("rel") or []] and el.get("media") in (None, "all", "screen"):
                 f.blocking_head_resources += 1
     f.script_count = len(soup.find_all("script"))
+    _more_facts(f, soup, html, headers, base)
 
     if base.scheme == "https":
         for el in soup.find_all(["img", "script", "iframe", "source"], src=True):
@@ -320,6 +355,10 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
             f.has_breadcrumbs = True
         if "FAQPage" in types or "QAPage" in types:
             f.has_faq = True
+
+    from app.seo import schema as _schema
+    f.schema_issues = _schema.validate(f.json_ld_items + list(f.products))
+    f.has_address = any(isinstance(it.get("address"), (dict, str)) and it.get("address") for it in f.json_ld_items)
 
     # Non-Shopify stores: a page with Product data or og:type=product is a product page.
     if f.page_type == "other" and (f.products or f.og.get("og:type", "").lower() == "product"):
@@ -364,11 +403,16 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
             continue  # headings in cookie banners, menus and drawers aren't part of the page outline
         text = " ".join(h.get_text(" ", strip=True).split())
         f.headings.append((int(h.name[1]), text))
-    f.h1s = list(dict.fromkeys(t for lvl, t in f.headings if lvl == 1 and t))  # same text twice (mobile/desktop) counts once
+    f.h1s = list(dict.fromkeys(t for lvl, t in f.headings if lvl == 1 and t))
+    f.h1_count = sum(1 for lvl, t in f.headings if lvl == 1 and t)  # same text twice (mobile/desktop) counts once
 
     main = soup.find("main") or soup.find(attrs={"role": "main"}) or soup.body or soup
     f.main_text = " ".join(main.get_text(" ", strip=True).split())
     f.word_count = len(f.main_text.split())
+    body_text = " ".join((soup.body or soup).get_text(" ", strip=True).split())
+    f.text_ratio = round(len(body_text.encode("utf-8", "ignore")) / f.html_bytes, 3) if f.html_bytes else 1.0
+    f.inline_emails = sorted(set(EMAIL_RE.findall(body_text)))[:5]
+    f.has_address = f.has_address or bool(POSTCODE_RE.search(body_text))
     if f.page_type == "product":
         f.buy_text = buy_area_text(main)
     f.paragraph_words = sum(len(p.get_text(" ", strip=True).split()) for p in main.find_all("p"))
@@ -473,6 +517,103 @@ def _aeo_facts(f: PageFacts, soup, main, host: str, final_url: str) -> None:
             text = el.get_text(" ", strip=True)
             if AI_INSTRUCTION_RE.search(text):
                 f.hidden_ai_instructions.append(text[:120])
+
+
+EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+POSTCODE_RE = re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}\b|\b\d{5}(?:-\d{4})?,?\s+(?:USA|United States)\b")
+ANALYTICS = {
+    "Google Analytics": ("googletagmanager.com/gtag/js", "google-analytics.com/analytics.js", "gtag('config'", 'gtag("config"'),
+    "Google Tag Manager": ("googletagmanager.com/gtm.js", "GTM-"),
+    "Shopify analytics": ("trekkie", "monorail-edge.shopifysvc.com"),
+    "Plausible": ("plausible.io/js",), "Fathom": ("cdn.usefathom.com",), "Matomo": ("matomo.js", "piwik.js"),
+    "Microsoft Clarity": ("clarity.ms/tag",), "Hotjar": ("static.hotjar.com",), "Meta Pixel": ("connect.facebook.net", "fbq('init'"),
+}
+DEPRECATED_TAGS = ("font", "center", "marquee", "blink", "big", "strike", "tt", "frameset", "applet")
+SECURITY_HEADERS = ("strict-transport-security", "content-security-policy", "x-content-type-options", "x-frame-options",
+                    "referrer-policy", "permissions-policy")
+KEEP_HEADERS = SECURITY_HEADERS + ("content-encoding", "cache-control", "content-type", "server", "x-powered-by", "link",
+                                   "content-language", "vary", "expires", "last-modified", "etag")
+
+
+def _accessible_name(el) -> str:
+    text = " ".join(el.get_text(" ", strip=True).split())
+    if text:
+        return text
+    for attr in ("aria-label", "title"):
+        if (el.get(attr) or "").strip():
+            return el[attr].strip()
+    if el.get("aria-labelledby"):
+        return "labelled"
+    img = el.find("img", alt=True)
+    if img is not None and img["alt"].strip():
+        return img["alt"].strip()
+    svg_title = el.find("title")
+    if svg_title is not None and svg_title.get_text(strip=True):
+        return svg_title.get_text(strip=True)
+    return ""
+
+
+def _more_facts(f: PageFacts, soup, html: str, headers: dict, base) -> None:
+    """Facts for the fuller audit: document basics, accessibility, resources, links hygiene, structured data."""
+    f.headers = {k: v for k, v in headers.items() if k in KEEP_HEADERS}
+    f.has_doctype = html.lstrip("\ufeff \r\n\t")[:15].lower().startswith("<!doctype")
+    ctype = headers.get("content-type", "")
+    f.charset_declared = "charset=" in ctype.lower() or soup.find("meta", charset=True) is not None or bool(
+        soup.find("meta", attrs={"http-equiv": re.compile("^content-type$", re.I), "content": re.compile("charset", re.I)}))
+    mr = soup.find("meta", attrs={"http-equiv": re.compile("^refresh$", re.I)})
+    f.meta_refresh = (mr.get("content") or "").strip() if mr else None
+    vp = soup.find("meta", attrs={"name": re.compile("^viewport$", re.I)})
+    f.viewport_content = (vp.get("content") or "").lower().replace(" ", "") if vp else ""
+    m = re.search(r"maximum-scale=([\d.]+)", f.viewport_content)
+    f.zoom_disabled = "user-scalable=no" in f.viewport_content or "user-scalable=0" in f.viewport_content or (
+        m is not None and float(m.group(1) or 0) < 2)
+    f.meta_description_count = len(soup.find_all("meta", attrs={"name": re.compile("^description$", re.I)}))
+    f.iframes = len(soup.find_all("iframe"))
+    f.iframes_without_title = sum(1 for x in soup.find_all("iframe") if not (x.get("title") or x.get("aria-label") or "").strip()
+                                  and not _context(x)[0])
+    f.frames = soup.find(["frameset", "frame"]) is not None
+    f.plugins = len(soup.find_all(["object", "embed", "applet"]))
+    f.deprecated_tags = sorted({t.name for t in soup.find_all(list(DEPRECATED_TAGS))})
+    f.scripts = [urljoin(f.final_url, s["src"]) for s in soup.find_all("script", src=True)][:80]
+    f.stylesheets = [urljoin(f.final_url, l["href"]) for l in soup.find_all("link", href=True)
+                     if "stylesheet" in [r.lower() for r in l.get("rel") or []]][:80]
+    f.microdata_types = sorted({(x.get("itemtype") or "").rsplit("/", 1)[-1] for x in soup.find_all(attrs={"itemtype": True})} - {""})
+    low = html[:600000]
+    f.analytics = [name for name, marks in ANALYTICS.items() if any(m in low for m in marks)]
+    host = base.netloc.lower()
+    anchors = soup.find_all("a", href=True)
+    f.link_count = len(anchors)
+    for a in anchors:
+        href = a["href"].strip()
+        p = urlparse(urljoin(f.final_url, href))
+        if p.netloc.lower() != host and p.netloc.lower().removeprefix("www.") != host.removeprefix("www."):
+            continue
+        if "nofollow" in [r.lower() for r in a.get("rel") or []]:
+            f.internal_nofollow += 1
+        if base.scheme == "https" and p.scheme == "http" and len(f.http_internal_links) < 10:
+            f.http_internal_links.append(urljoin(f.final_url, href))
+    # Accessibility basics
+    ids: dict[str, int] = {}
+    for el in soup.find_all(id=True):
+        ids[el["id"]] = ids.get(el["id"], 0) + 1
+    f.duplicate_ids = sorted(k for k, v in ids.items() if v > 1)[:10]
+    labelled = {lab.get("for") for lab in soup.find_all("label") if lab.get("for")}
+    for inp in soup.find_all(["input", "select", "textarea"]):
+        kind = (inp.get("type") or "text").lower()
+        if kind in ("hidden", "submit", "button", "reset", "image") or _context(inp)[0]:
+            continue
+        if inp.get("id") in labelled or inp.find_parent("label") or (inp.get("aria-label") or "").strip() \
+                or inp.get("aria-labelledby") or (inp.get("title") or "").strip():
+            continue
+        f.inputs_without_label += 1
+    for b in soup.find_all("button"):
+        if not _context(b)[0] and not _accessible_name(b):
+            f.buttons_without_name += 1
+    for a in anchors:
+        if not _context(a)[0] and not _accessible_name(a):
+            f.links_without_name += 1
+    f.positive_tabindex = sum(1 for el in soup.find_all(attrs={"tabindex": True}) if str(el["tabindex"]).strip().lstrip("+").isdigit()
+                              and int(str(el["tabindex"]).strip()) > 0)
 
 
 def has_filter_params(url: str) -> bool:

@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 
 from app.seo.facts import PageFacts, has_filter_params
 
-RULE_VERSION = "2026.12.3"
+RULE_VERSION = "2026.12.4"
 # AIR-08 (AI crawlers see only part of the text) is extension-only: it needs the rendered page.
 
 CRITICAL, WARNING, TIP, INFO = "critical", "warning", "tip", "info"
@@ -27,6 +27,12 @@ CATEGORIES = {
     "SOC": "Social",
     "TEC": "Technical",
     "AIR": "AI readiness",
+    "SPD": "Speed",
+    "SEC": "Security",
+    "ACC": "Accessibility",
+    "SCH": "Structured data",
+    "CRL": "Site structure",
+    "OFF": "Authority",
 }
 
 AI_SEARCH_BOTS = ["OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Claude-SearchBot", "Bingbot"]
@@ -1021,5 +1027,18 @@ def catalogue() -> list[dict]:
                     "check": doc, "needs": NEEDS.get(rid, "page html")})
     return out
 
+
+from app.seo import checks as _checks  # noqa: E402,F401  (registers the Dec 2026 page checks)
+
+DEFAULT_SEVERITY.update({
+    "TEC-09": "tip", "TEC-10": "warning", "TEC-11": "warning", "TEC-12": "warning", "TEC-13": "tip", "TEC-14": "tip",
+    "TEC-15": "warning", "TEC-16": "warning/tip", "TEC-17": "tip", "TEC-18": "warning", "TEC-19": "tip", "TEC-20": "warning",
+    "SPD-01": "warning/tip", "SPD-02": "tip", "SPD-03": "warning/tip", "SEC-01": "warning/tip", "SEC-02": "tip", "SEC-03": "tip",
+    "LNK-06": "warning", "LNK-07": "warning", "LNK-08": "tip", "CRL-01": "tip", "CNT-12": "tip", "SOC-04": "tip",
+    "SCH-01": "warning", "SCH-02": "tip", "SCH-03": "tip", "ACC-01": "warning", "ACC-02": "warning", "ACC-03": "tip",
+    "ACC-04": "warning", "ACC-05": "tip",
+})
+NEEDS.update({"TEC-15": "response headers", "TEC-16": "fetch", "SEC-01": "response headers", "SEC-02": "response headers",
+              "SPD-01": "lighthouse", "SPD-02": "lighthouse", "SPD-03": "lighthouse"})
 
 IMPLEMENTED = sorted({r for r, _ in RULES} | {"CNT-03"})

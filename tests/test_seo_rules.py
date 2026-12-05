@@ -59,13 +59,15 @@ GOOD_PRODUCT = f"""<!doctype html><html lang="en-GB">{head("Lavender Soy Candle,
 GOOD_HOME = f"""<!doctype html><html lang="en-GB">{head("Acme Candles | Hand-poured soy candles made in the UK",
   "Hand-poured soy wax candles made in Yorkshire. Free UK delivery over £30 and plastic-free packaging on every order.", HOME,
   '<script type="application/ld+json">' + json.dumps([
-      {"@type": "Organization", "name": "Acme", "logo": "https://acme.co.uk/logo.png", "sameAs": ["https://instagram.com/acme"]},
+      {"@type": "Organization", "name": "Acme", "url": HOME, "logo": "https://acme.co.uk/logo.png", "sameAs": ["https://instagram.com/acme"]},
       {"@type": "WebSite", "name": "Acme", "url": HOME}]) + '</script>')}
-<body>{NAV}<main><h1>Hand-poured soy candles</h1><p>{DESC}</p></main></body></html>"""
+<body>{NAV}<main><h1>Hand-poured soy candles</h1><p>{DESC}</p></main>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-X1"></script></body></html>"""
 
 GOOD_COLLECTION = f"""<!doctype html><html lang="en-GB">{head("Soy Candles | Hand-poured in Yorkshire | Acme Candles",
   "Browse our hand-poured soy candles: lavender, rose, fig and more, in reusable jars. Free UK delivery over £30.", COLL,
-  '<script type="application/ld+json">' + json.dumps({"@type": "BreadcrumbList", "itemListElement": []}) + '</script>')}
+  '<script type="application/ld+json">' + json.dumps({"@type": "BreadcrumbList", "itemListElement": [
+      {"@type": "ListItem", "position": 1, "name": "Home", "item": HOME}, {"@type": "ListItem", "position": 2, "name": "Soy candles"}]}) + '</script>')}
 <body>{NAV}<main><h1>Soy candles</h1><p>{DESC}</p>{FAQ}</main></body></html>"""
 
 
@@ -179,8 +181,46 @@ CASES = {
     "IDX-13": html_case("product", "<main>", '<main><a onclick="go(1)">A</a><a href="javascript:go(2)">B</a><a href="javascript:void(0)">C</a>'),
     "IDX-14": facts_case("home", has_sitemap=False),
     "TEC-08": facts_case("home", has_robots_txt=False),
+    "TEC-09": html_case("product", "<!doctype html>", ""),
+    "TEC-10": html_case("product", '<meta charset="utf-8">', ""),
+    "TEC-11": html_case("product", "</head>", '<meta http-equiv="refresh" content="5;url=/">' + "</head>"),
+    "TEC-12": html_case("product", "<main>", '<main><embed src="/movie.swf">'),
+    "TEC-13": html_case("product", "<main>", "<main><center>Sale</center>"),
+    "TEC-14": html_case("product", "</head>", "<style>" + "a{color:red}" * 3000 + "</style></head>"),
+    "TEC-15": facts_case("product", headers={"content-type": "text/html"}, html_bytes=40_000),
+    "TEC-16": facts_case("product", response_ms=2600),
+    "TEC-17": html_case("product", "</head>", "".join(f'<script src="/s{i}.js"></script>' for i in range(5)) + "</head>"),
+    "TEC-18": facts_case("product", viewport_content="initial-scale=1"),
+    "TEC-19": html_case("home", '<script async src="https://www.googletagmanager.com/gtag/js?id=G-X1"></script>', ""),
+    "TEC-20": html_case("product", "</head>", '<meta name="description" content="Another one"></head>'),
+    "SPD-01": facts_case("product", lighthouse={"performance": 41, "fcp_ms": 3100}),
+    "SPD-02": facts_case("product", lighthouse={"opportunities": [{"title": "Reduce unused JavaScript", "savings_ms": 1200}]}),
+    "SPD-03": facts_case("product", lighthouse={"seo": 92, "failed": {"seo": [{"id": "link-text", "title": "Links do not have descriptive text"}]}}),
+    "SEC-01": facts_case("home", headers={"content-type": "text/html", "content-encoding": "br"}),
+    "SEC-02": facts_case("home", headers={"x-powered-by": "PHP/7.4.3", "content-encoding": "br"}),
+    "SEC-03": html_case("home", "<main>", "<main><p>Email hello@acme.co.uk</p>"),
+    "LNK-06": html_case("product", "<main>", '<main><a href="/pages/about" rel="nofollow">About us</a>'),
+    "LNK-07": html_case("product", "<main>", '<main><a href="http://acme.co.uk/pages/about">About us</a>'),
+    "LNK-08": facts_case("product", link_count=1500),
+    "CRL-01": facts_case("product", final_url="https://acme.co.uk/products/Lavender_Candle"),
+    "CNT-12": html_case("collection", "<h1>Soy candles</h1>", "<h1>Soy Candles | Hand-poured in Yorkshire | Acme Candles</h1>"),
+    "SOC-04": html_case("product", "</head>", '<meta property="og:url" content="https://acme.co.uk/products/other"></head>'),
+    "SCH-01": ld_case(lambda ld: ld["offers"].update(price="£18")),
+    "SCH-02": ld_case(lambda ld: ld.pop("image")),
+    "SCH-03": lambda: _local_home(),
+    "ACC-01": html_case("product", "<main>", '<main><input type="email" name="email">'),
+    "ACC-02": html_case("product", "<main>", '<main><button><svg></svg></button>'),
+    "ACC-03": html_case("product", "<main>", '<main><iframe src="https://maps.google.com/x"></iframe>'),
+    "ACC-04": html_case("product", 'content="width=device-width, initial-scale=1"', 'content="width=device-width, initial-scale=1, user-scalable=no"'),
+    "ACC-05": html_case("product", "<main>", '<main><div id="a"></div><div id="a"></div>'),
     "IMG-06": html_case("product", "<main>", '<main><img src="/a.jpg" alt="DSC_0012.jpg" width="9" height="9"><img src="/b.jpg" alt="IMG_77.png" width="9" height="9">'),
 }
+
+
+def _local_home():
+    f = good_facts("home")
+    f.site_kind, f.has_address = "site", True
+    return f
 
 
 def _no_price_page():
@@ -201,7 +241,7 @@ def test_rule_fires(rule_id):
 def test_every_rule_has_a_case():
     single_page = {r for r, _ in rules.RULES}
     assert single_page - {c.split('/')[0] for c in CASES} == set()
-    assert len(rules.IMPLEMENTED) == 67
+    assert len(rules.IMPLEMENTED) == 99
 
 
 def test_duplicate_titles_across_pages():
@@ -250,7 +290,7 @@ def test_audit_site_on_local_shop(shop):
     assert 0 <= out["score"] <= 100 and out["grade"] in ("Good", "Needs work", "Poor")
     assert set(out["category_scores"]) == set(rules.CATEGORIES.values())
     assert any(f["rule"] == "TEC-01" for f in out["findings"])  # fake shop has no viewport tag
-    assert out["rules_checked"] == 67
+    assert out["rules_checked"] == len(rules.IMPLEMENTED)
 
 
 def test_non_shopify_page_types():
