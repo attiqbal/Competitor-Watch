@@ -46,10 +46,15 @@ class FakeSite:
                         self.end_headers()
                         return
                 ctype = "application/xml" if path.endswith(".xml") else "text/plain" if path.endswith(".txt") else "text/html; charset=utf-8"
+                data = body.encode() if isinstance(body, str) else body
                 self.send_response(200)
-                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Type", "image/jpeg" if path.endswith(".jpg") else "text/javascript" if path.endswith(".js") else ctype)
+                self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
-                self.wfile.write(body.encode())
+                if self.command == "GET":
+                    self.wfile.write(data)
+
+            do_HEAD = do_GET
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -69,7 +74,10 @@ def fake():
            '<a href="/ielts-online-test">IELTS online test</a><a href="/about">About</a><a href="/old-page">Old</a>'
            '<a href="/moved">Moved</a><a href="/level1">Guides</a><a href="/copy-a">A</a><a href="/copy-b">B</a>')
     s.pages = {
-        "/": page("Mock Test Room", f"<p>{LONG}</p>{nav}"),
+        "/": page("Mock Test Room", f"<p>{LONG}</p>{nav}<img src='/missing.png' alt='gone' width='9' height='9'>"
+                       "<img src='/big.jpg' alt='big' width='9' height='9'><script src='/app.js' defer></script>"),
+        "/big.jpg": b"x" * 400_000,
+        "/app.js": "console.log(1)",
         "/ielts-practice-test": page("IELTS Practice Test Online", f"<p>Practice {LONG}</p><a href='/'>Home</a>"),
         "/ielts-mock-test": page("IELTS Mock Test", f"<p>Mock {LONG} extra</p><a href='/'>Home</a>"),
         "/ielts-online-test": page("IELTS Online Test Free", f"<p>Online {LONG} more</p><a href='/'>Home</a>"),
@@ -110,6 +118,8 @@ def test_full_crawl_finds_site_wide_problems(fake):
     assert "/orphan" in by_rule["CRL-04"][0]["detail"]
     assert "ielts" in by_rule["CRL-11"][0]["title"] and "3 pages" in by_rule["CRL-11"][0]["title"]
     assert "/level4" in by_rule["CRL-05"][0]["detail"]
+    assert "/missing.png" in by_rule["CRL-13"][0]["detail"] and "/big.jpg" in by_rule["IMG-07"][0]["detail"]
+    assert "/app.js" in by_rule["TEC-22"][0]["detail"]
     assert any("noindex" in x["detail"] and "redirect" in x["detail"] for x in by_rule["CRL-07"])
     assert any("temporary" in x["title"] for x in by_rule["CRL-03"])
     # page rules ran on crawled pages beyond the sample, and counts are aggregated across pages

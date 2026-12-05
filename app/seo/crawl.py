@@ -389,3 +389,104 @@ def findings(result: CrawlResult, brand: str = "") -> list[rules.Finding]:
 
 
 CRITICAL, WARNING, TIP = rules.CRITICAL, rules.WARNING, rules.TIP
+
+
+# ---------------- page resources and outbound links ----------------
+
+def check_resources(site, pages: list[PageFacts], budget: int = 80, external_budget: int = 40) -> dict:
+    """HEAD the images, scripts and stylesheets the pages use (most-used first), plus a sample of outbound links.
+    Records broken files, large images (by Content-Length), files with no cache lifetime, and dead outbound links.
+    Refusals (403/429/5xx) are counted as unchecked, never as broken."""
+    host = urlparse(site.base).netloc.lower()
+    uses: dict[str, tuple[str, set]] = {}
+    for f in pages:
+        for kind, urls in (("image", [i["src"] for i in f.images if i.get("src")]), ("script", f.scripts), ("stylesheet", f.stylesheets)):
+            for u in urls:
+                u = u if u.startswith("http") else None if u.startswith("data:") else _abs(f.final_url, u)
+                if u:
+                    uses.setdefault(u, (kind, set()))[1].add(f.final_url)
+    ordered = sorted(uses.items(), key=lambda kv: -len(kv[1][1]))[:budget]
+    out = {"checked": 0, "unchecked": 0, "broken": [], "large_images": [], "uncached": [], "external_checked": 0, "external_broken": []}
+    for url, (kind, on_pages) in ordered:
+        try:
+            r = site._raw("HEAD", url, follow_redirects=True)
+            if r.status_code in (403, 405, 501):
+                r = site._raw("GET", url, follow_redirects=True, headers={"Range": "bytes=0-0"})
+        except httpx.HTTPError:
+            out["unchecked"] += 1
+            continue
+        if r.status_code in rules.UNCHECKED_STATUSES:
+            out["unchecked"] += 1
+            continue
+        out["checked"] += 1
+        if r.status_code in (404, 410):
+            out["broken"].append({"url": url, "kind": kind, "status": r.status_code, "pages": len(on_pages), "example": sorted(on_pages)[0]})
+            continue
+        size = r.headers.get("content-length")
+        if kind == "image" and size and size.isdigit() and int(size) > 300_000 and r.status_code == 200:
+            out["large_images"].append({"url": url, "kb": int(size) // 1024, "pages": len(on_pages)})
+        cc = (r.headers.get("cache-control") or "").lower()
+        if kind != "image" and r.status_code == 200 and urlparse(url).netloc.lower() == host and (
+                not cc or "no-store" in cc or "no-cache" in cc or "max-age=0" in cc) and not r.headers.get("expires"):
+            out["uncached"].append(url)
+    external: dict[str, str] = {}
+    if config.env("SEO_OUTSIDE_CHECKS", "1") == "0":
+        pages = []  # tests: no requests to other sites
+    for f in pages:
+        for link in f.external_links:
+            href = link["href"].split("#")[0]
+            if urlparse(href).netloc and href not in external:
+                external[href] = f.final_url
+    with httpx.Client(timeout=10, follow_redirects=True, headers={"User-Agent": config.USER_AGENT}) as client:
+        for href, src in list(external.items())[:external_budget]:
+            try:
+                r = client.head(href)
+                if r.status_code in (403, 405, 501):
+                    r = client.get(href)
+            except httpx.ConnectError:
+                out["external_checked"] += 1
+                out["external_broken"].append({"url": href, "status": "site doesn't exist", "on": src})
+                continue
+            except httpx.HTTPError:
+                continue
+            if r.status_code in rules.UNCHECKED_STATUSES:
+                continue
+            out["external_checked"] += 1
+            if r.status_code in (404, 410):
+                out["external_broken"].append({"url": href, "status": r.status_code, "on": src})
+    return out
+
+
+def _abs(base: str, u: str) -> str | None:
+    from urllib.parse import urljoin
+    try:
+        return urljoin(base, u)
+    except ValueError:
+        return None
+
+
+def resource_findings(res: dict) -> list[rules.Finding]:
+    F = rules.Finding
+    out = []
+    if res.get("broken"):
+        b = res["broken"]
+        out.append(F("CRL-13", WARNING, f"{len(b)} broken image{'s' if len(b) > 1 else ''} or file{'s' if len(b) > 1 else ''}",
+                     "These images, scripts or stylesheets return 404, so parts of your pages are missing: " +
+                     "; ".join(f"{x['url']} ({x['kind']}, on {x['pages']} page{'s' if x['pages'] > 1 else ''})" for x in b[:3]) + ".",
+                     "Re-upload the files or remove the references (often an old theme asset or an uninstalled app)."))
+    if res.get("large_images"):
+        big = sorted(res["large_images"], key=lambda x: -x["kb"])
+        out.append(F("IMG-07", TIP, f"{len(big)} large image file{'s' if len(big) > 1 else ''} (over 300 KB)",
+                     "Large images slow pages, especially on phones: " + "; ".join(f"{x['url']} ({x['kb']} KB)" for x in big[:3]) + ".",
+                     "Resize to the largest size shown and compress, or serve WebP/AVIF.",
+                     "Shopify serves resized WebP automatically when the theme uses image_url with a width; re-upload huge originals smaller."))
+    if res.get("uncached"):
+        out.append(F("TEC-22", TIP, f"{len(res['uncached'])} script or style file{'s' if len(res['uncached']) > 1 else ''} without a cache lifetime",
+                     "Returning visitors download them again on every page: " + _ex(res["uncached"], 2) + ".",
+                     "Send Cache-Control: public, max-age=31536000 for versioned static files."))
+    if res.get("external_broken"):
+        eb = res["external_broken"]
+        out.append(F("LNK-09", TIP, f"{len(eb)} broken outbound link{'s' if len(eb) > 1 else ''}",
+                     "Links to other sites that no longer exist: " + "; ".join(f"{x['url']} ({x['status']}, on {x['on']})" for x in eb[:3]) + ".",
+                     "Update or remove them; dead outbound links make content look neglected."))
+    return out

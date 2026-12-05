@@ -627,9 +627,12 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
         # Site-wide checks (certificate, www, soft 404s, robots.txt, sitemap, e-mail DNS, domain age) and authority
         site_facts = site_checks.gather(site, home_url) if run_site_checks else None
         site_level = [x.as_dict() for x in site_checks.findings(site_facts)] if site_facts else []
+        resources = None
         if crawl_res is not None:
             brand = next((f.site_name for _r, f in checked if f.site_name), "") or ""
             site_level += [x.as_dict() for x in crawler.findings(crawl_res, brand)]
+            resources = crawler.check_resources(site, [f for _r, f in checked] + crawled_extra)
+            site_level += [x.as_dict() for x in crawler.resource_findings(resources)]
         backlinks = context.get("backlinks")
         backlinks_reason = ""
         if backlinks is None and with_backlinks:
@@ -685,6 +688,7 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
             "pages_checked": pages_checked,
             "crawl": crawl_summary,
             "site_checks": _public_site_facts(site_facts),
+            "resources": resources,
             "backlinks": backlinks,
             "top_issues": [x for x in all_findings if x["severity"] in (rules.CRITICAL, rules.WARNING)][:15],
             "findings": all_findings,
@@ -704,7 +708,8 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
 
 # Site-wide rule ids (app/seo/site_checks.py, app/seo/crawl.py, app/seo/scoring.py), on top of the page rules
 SITE_RULES = ["IDX-15", "IDX-16", "IDX-17", "IDX-18", "SEC-04", "SEC-05", "SEC-06", "TEC-21", "OFF-01", "OFF-02",
-              "CRL-02", "CRL-03", "CRL-04", "CRL-05", "CRL-06", "CRL-07", "CRL-08", "CRL-09", "CRL-10", "CRL-11", "CRL-12"]
+              "CRL-02", "CRL-03", "CRL-04", "CRL-05", "CRL-06", "CRL-07", "CRL-08", "CRL-09", "CRL-10", "CRL-11", "CRL-12",
+              "CRL-13", "IMG-07", "TEC-22", "LNK-09"]
 
 
 def _public_site_facts(sf: dict | None) -> dict | None:
