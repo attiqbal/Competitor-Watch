@@ -34,6 +34,7 @@ class Plan:
     daily_checks: bool               # False = checked once a week before the digest
     sites: int = 1                   # client sites (Agency)
     rank_keywords: int = 0           # your own searches checked on Google each week (results tracking)
+    auto_fix: bool = False           # connect a Shopify store and apply fixes in one click
     features: tuple[str, ...] = field(default_factory=tuple)
 
     @property
@@ -65,15 +66,16 @@ PLANS: dict[str, Plan] = {
             key="growth", name="Growth", monthly_gbp=49, yearly_gbp=490,
             blurb="For shops in a busy category.",
             competitors=10, pages_per_competitor=60, reports_per_month=60,
-            keyword_tracking=250, digest="weekly", daily_checks=True, rank_keywords=100,
-            features=("10 competitors", "Checked every day", "Weekly digest", "250 tracked keywords each", "Keyword-gap report", "Before-and-after results on 100 of your searches", "60 store reports a month"),
+            keyword_tracking=250, digest="weekly", daily_checks=True, rank_keywords=100, auto_fix=True,
+            features=("10 competitors", "Checked every day", "Weekly digest", "250 tracked keywords each", "Keyword-gap report", "Before-and-after results on 100 of your searches",
+                      "One-click SEO fixes for Shopify", "60 store reports a month"),
         ),
         Plan(
             key="agency", name="Agency", monthly_gbp=129, yearly_gbp=None,
             blurb="For freelancers and agencies.",
             competitors=30, pages_per_competitor=70, reports_per_month=200,
-            keyword_tracking=750, digest="weekly", daily_checks=True, rank_keywords=300, sites=5,
-            features=("30 competitors", "5 client sites", "Checked every day", "750 tracked keywords each", "Before-and-after results on 300 searches", "200 store reports a month"),
+            keyword_tracking=750, digest="weekly", daily_checks=True, rank_keywords=300, sites=5, auto_fix=True,
+            features=("30 competitors", "5 client sites", "One-click SEO fixes for Shopify", "Checked every day", "750 tracked keywords each", "Before-and-after results on 300 searches", "200 store reports a month"),
         ),
     ]
 }

@@ -547,6 +547,33 @@ button.danger:not(.btn-link){background:var(--bad);color:#fff;border-color:trans
 .comp-opt span{display:flex;flex-direction:column;gap:2px;min-width:0}
 .comp-edit-form textarea{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--card)}
 .comp-edit-form .btn{justify-self:start}
+
+/* ---------- one-click fixes (/fixes) ---------- */
+.fix-group+.fix-group{margin-top:22px}
+.fix-group h3{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.fix-row{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff}
+.fix-row+.fix-row{margin-top:10px}
+.fix-row .top{display:flex;gap:12px;align-items:flex-start}
+.fix-row .top input[type=checkbox]{margin-top:4px;width:18px;height:18px;flex:none}
+.fix-row .label{font-weight:600}
+.fix-row .why{color:var(--ink-3);font-size:14px;margin:4px 0 0}
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.ba>div{border-radius:10px;padding:10px 12px;font-size:14px;min-width:0;overflow-wrap:anywhere}
+.ba .before{background:var(--neutral-soft);color:var(--ink-2)}
+.ba .after{background:var(--good-soft);color:var(--good-ink)}
+.ba h4{margin:0 0 4px;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;opacity:.8}
+.ba .field+.field{margin-top:6px}
+.ba .len{font-size:11.5px;opacity:.75}
+.fix-row details.edit{margin-top:8px}
+.fix-row details.edit summary{cursor:pointer;font-size:13.5px;color:var(--brand-ink)}
+.fix-row details.edit form{display:grid;gap:8px;margin-top:8px}
+.fix-row img.thumb{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:none}
+.fix-bar{position:sticky;bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px;padding:12px 14px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.paste-code{position:relative}
+.paste-code pre{background:#0f172a;color:#e2e8f0;border-radius:10px;padding:14px;font-size:13px;overflow:auto;white-space:pre-wrap;margin:8px 0 0}
+.paste-code button{position:absolute;top:8px;right:8px}
+@media (max-width:720px){.ba{grid-template-columns:1fr}}
+.paste-code pre{display:block;width:100%;box-sizing:border-box;padding-right:76px}
 /* Best opportunities (leads the report) */
 .opp-total{display:flex;flex-direction:column;align-items:flex-end;text-align:right}
 .opp-total .k-val{font-size:26px;font-weight:780;letter-spacing:-.03em;color:var(--good-ink)}
