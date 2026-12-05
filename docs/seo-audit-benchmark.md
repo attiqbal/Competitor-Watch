@@ -16,7 +16,7 @@ SEOptimer, Seobility, Ubersuggest, and Google Search Essentials.
 
 | Before | Now |
 | --- | --- |
-| 5 sample pages | Full crawl of your own site: links, hreflang and sitemap, up to 200 pages by default (`SEO_CRAWL_MAX_PAGES`) and 15 minutes; every page runs every page check |
+| 5 sample pages | Full crawl of your own site: links, hreflang and sitemap, up to 500 pages by default (`SEO_CRAWL_MAX_PAGES`) and 15 minutes; every page runs every page check |
 | Speed silently skipped without a PageSpeed key | PageSpeed with all four Lighthouse categories; local Lighthouse fallback; otherwise "Speed: not measured" in the coverage and left out of the score |
 | Score = average of page scores, capped deductions | Category scores weighted by how many pages each issue affects; site score from measured categories only; coverage list next to it |
 | 67 rules | 99 page rules + 25 site-wide rules = 124 checks |

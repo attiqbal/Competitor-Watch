@@ -491,6 +491,14 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
         home_url = site.base + "/"
         home_facts = _fetch_facts(site, home_url, check_links=False, max_links=0)
         home_source = None
+        moved = urlparse(home_facts.final_url)
+        if home_facts.status == 200 and moved.netloc and (moved.scheme, moved.netloc.lower()) != tuple(urlparse(site.base)[:2]) \
+                and moved.netloc.lower().removeprefix("www.") == urlparse(site.base).netloc.lower().removeprefix("www."):
+            # example.com redirects to www.example.com (or http to https): audit the address the site actually uses,
+            # so the crawl, sitemap and www check work on the main host, not the one that was typed.
+            site.base = f"{moved.scheme}://{moved.netloc}"
+            home_url = site.base + "/"
+            home_facts.url = home_url
         if home_facts.status in RETRY_STATUSES and _fallback_on():
             # The home page decides what kind of site this is and which pages to check: get it now.
             got = _fallback(site, home_url)
@@ -512,7 +520,7 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
         pool = ThreadPoolExecutor(max_workers=2)
         if with_vitals:
             for t in targets[:2]:  # home + first product/main page: the pages that matter most for speed
-                vit[t] = pool.submit(vitals.measure, t)
+                vit[t] = pool.submit(vitals.measure, t, local=False)
         results = []
         for t in targets:
             if t == home_url and home_facts is not None:
@@ -576,6 +584,17 @@ def audit_site(url: str, *, pages: list[str] | None = None, max_products: int = 
         facts = [r.pop("_facts") for r in results]
         checked = [(r, f) for r, f in zip(results, facts) if r.get("checked")]
         platform = next((f.platform for f in facts if f.status == 200), "other")
+
+        # Google's PageSpeed couldn't measure: run Lighthouse here, one page at a time and before the crawl starts,
+        # so nothing else competes for the machine while it simulates a phone.
+        if with_vitals and vitals.lighthouse_cmd() is not None:
+            for r, f in checked:
+                if r["requested_url"] in vit and f.vitals is None and config.env("SEO_OUTSIDE_CHECKS", "1") != "0":
+                    got = vitals.run_local_lighthouse(r["requested_url"])
+                    if got:
+                        f.vitals, speed_how[r["requested_url"]] = got, "Lighthouse on this machine"
+                        f.lighthouse = None
+                        r.update(_result(f))
 
         # Full-site crawl: every page found by links and the sitemap, through every page rule.
         crawl_res = None

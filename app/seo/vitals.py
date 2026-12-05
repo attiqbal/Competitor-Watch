@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 import httpx
@@ -107,7 +108,7 @@ def fetch(url: str, strategy: str = "mobile", timeout: float = 120) -> dict | No
     return measure(url, strategy, timeout)[0]
 
 
-def measure(url: str, strategy: str = "mobile", timeout: float = 120) -> tuple[dict | None, str]:
+def measure(url: str, strategy: str = "mobile", timeout: float = 120, local: bool = True) -> tuple[dict | None, str]:
     """(result, how) where how says what was used, or why nothing could be measured."""
     if config.env("SEO_OUTSIDE_CHECKS", "1") == "0":
         return None, "outside checks are turned off (SEO_OUTSIDE_CHECKS=0)"
@@ -130,9 +131,11 @@ def measure(url: str, strategy: str = "mobile", timeout: float = 120) -> tuple[d
     except Exception as exc:  # noqa: BLE001 - speed is measured when possible; never fail the audit
         log.info("PageSpeed failed for %s: %s", url, exc)
         why = f"Google's PageSpeed service failed ({type(exc).__name__})"
-    local = run_local_lighthouse(url, strategy)
-    if local:
-        return local, "Lighthouse on this machine"
+    if not local:
+        return None, why  # the caller runs local Lighthouse itself, one page at a time, when nothing else is running
+    got = run_local_lighthouse(url, strategy)
+    if got:
+        return got, "Lighthouse on this machine"
     return None, why + ("; no local Lighthouse installed" if lighthouse_cmd() is None else "; local Lighthouse also failed")
 
 
@@ -148,10 +151,18 @@ def lighthouse_cmd() -> list[str] | None:
     return [found] if found else None
 
 
+_LOCAL_LOCK = threading.Lock()  # Lighthouse simulates a slow phone: two runs at once skew each other's numbers
+
+
 def run_local_lighthouse(url: str, strategy: str = "mobile", timeout: float = 150) -> dict | None:
     cmd = lighthouse_cmd()
     if not cmd:
         return None
+    with _LOCAL_LOCK:
+        return _run_local(cmd, url, strategy, timeout)
+
+
+def _run_local(cmd: list[str], url: str, strategy: str, timeout: float) -> dict | None:
     with tempfile.TemporaryDirectory() as tmp:
         out_path = os.path.join(tmp, "lh.json")
         args = cmd + [url, "--quiet", "--output=json", f"--output-path={out_path}", "--chrome-flags=--headless=new --no-sandbox",

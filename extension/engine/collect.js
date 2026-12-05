@@ -374,7 +374,7 @@
       page_type: pageTypeOf(url, sd, Object.fromEntries([...doc.querySelectorAll('meta[property^="og:" i]')].map((m) => [m.getAttribute("property").toLowerCase(), m.getAttribute("content") || ""]))),
       canonicals,
       canonical_in_body: canonicalInBody,
-      title_count: doc.querySelectorAll("title").length,
+      title_count: [...doc.querySelectorAll("title")].filter((t) => !t.closest("svg, symbol")).length,
       blocking_head_resources: blocking,
       script_count: doc.querySelectorAll("script").length,
       mixed_content: mixed.slice(0, 50),

@@ -261,3 +261,52 @@ def test_report_page_renders_coverage():
         html = client.get("/sample").text
     assert "This score covers 93% of the full audit" in html and "Partly measured" in html
     assert "Google Lighthouse (mobile):" in html and "SEO 92" in html
+
+
+def test_competing_pages_skip_guides_and_comparisons():
+    def topic(slug):
+        return crawl._topic(crawl.Node("https://x.com/" + slug, final_url="https://x.com/" + slug), "")
+    same = ["ielts-practice-test", "ielts-mock-test", "ielts-online-test", "ielts-sample-test",
+            "ielts-computer-based-practice-test", "ielts-mock-test-december-2026", "ielts-official-practice-and-free-alternatives"]
+    assert {topic(s) for s in same} == {("ielts",)}
+    assert topic("ielts-computer-vs-paper") == () and topic("how-ielts-is-scored") == ()
+    assert topic("ielts-listening-practice") == ("ielts", "listening")
+
+
+def test_www_redirect_is_followed(fake):
+    # the site lives on its final host; links to it must be crawled, and the typed host isn't "a second copy"
+    out = run(fake, max_crawl_pages=3)
+    assert out["url"] == fake.url and out["crawl"]["html_pages"] == 3
+
+
+def test_svg_titles_are_not_page_titles():
+    from app.seo.facts import extract
+    html = '<html><head><title>Real</title></head><body><svg><title>icon</title></svg><svg><title>x</title></svg></body></html>'
+    assert extract("https://x.com/", "https://x.com/", 200, html, {}).title_count == 1
+
+
+def test_capped_crawl_counts_toward_coverage_by_share():
+    cov = scoring.coverage(kind="site", crawl={"finished": False, "html_pages": 3, "discovered": 459, "stopped_because": "rate limit"},
+                           sample_pages=3, refused_pages=0, speed=None, speed_reason="x", lighthouse=False, site_facts=None,
+                           backlinks_measured=False, backlinks_reason="x", links_checked="3")
+    full = scoring.coverage(kind="site", crawl={"finished": True, "html_pages": 459, "discovered": 459},
+                            sample_pages=3, refused_pages=0, speed=None, speed_reason="x", lighthouse=False, site_facts=None,
+                            backlinks_measured=False, backlinks_reason="x", links_checked="all")
+    assert full["percent"] - cov["percent"] >= 19
+
+
+def test_www_resolve_reads_the_redirect_target():
+    import httpx
+
+    class Stub:
+        def __init__(self, status, loc):
+            self.r = httpx.Response(status, headers={"location": loc} if loc else {})
+
+        def _raw(self, *a, **k):
+            return self.r
+    # main host is www; bare name 301s to it: fine
+    assert site_checks.www_resolve(Stub(301, "https://www.w.com/"), "https://www.w.com")["redirects"] is True
+    # the other name answers 200 itself: a real duplicate
+    assert site_checks.www_resolve(Stub(200, None), "https://www.w.com")["redirects"] is False
+    # redirect to itself (another path on the other host) doesn't count
+    assert site_checks.www_resolve(Stub(301, "/home"), "https://w.com")["redirects"] is False

@@ -37,6 +37,12 @@ NOT_HTML = re.compile(r"\.(pdf|jpe?g|png|gif|webp|avif|svg|ico|xml|zip|gz|mp4|mp
 TRACKING = re.compile(r"^(utm_\w+|fbclid|gclid|mc_cid|mc_eid|ref|_pos|_sid|_ss|_psq|_fid|variant)$", re.I)
 STOP = set("a an and the of for to in on with by at from or your our you my is are be it this that how what why best free "
            "online uk us usa guide guides tips page home official vs near me new top".split())
+# Pages about comparing, explaining or advising answer a different kind of search from a landing page
+INFORMATIONAL = set("vs versus compare comparison difference differences how what why when guide guides tips tip review reviews "
+                    "explained meaning examples example mistakes".split())
+# A landing page for a search names what's on offer
+OFFER_WORDS = set("practice mock test tests exam exams sample quiz quizzes course courses class classes lessons prep preparation "
+                  "online buy price prices pricing shop store sale hire booking service services".split())
 # Words that change the wording of a search but not what it's about (prices, formats, years, months)
 MODIFIERS = set("practice mock sample test tests exam exams quiz quizzes online free cheap buy best top review reviews "
                 "alternative alternatives official compare comparison computer based paper full latest updated sale shop "
@@ -45,7 +51,7 @@ MODIFIERS = set("practice mock sample test tests exam exams quiz quizzes online 
 
 
 def default_max_pages() -> int:
-    return int(config.env("SEO_CRAWL_MAX_PAGES", "200"))
+    return int(config.env("SEO_CRAWL_MAX_PAGES", "500"))
 
 
 @dataclass
@@ -103,7 +109,7 @@ def normalise(url: str) -> str:
 
 def crawlable(url: str, host: str) -> bool:
     p = urlparse(url)
-    if p.scheme not in ("http", "https") or p.netloc.lower() != host:
+    if p.scheme not in ("http", "https") or p.netloc.lower().removeprefix("www.") != host.removeprefix("www."):
         return False
     low = p.path.lower()
     return not (any(s in low for s in SKIP_PARTS) or NOT_HTML.search(low) or has_filter_params(url))
@@ -228,6 +234,8 @@ def _topic(n: Node, brand: str) -> tuple[str, ...]:
     words = [w for w in re.split(r"[-_\s]+", slug) if w and not w.isdigit()]
     if not words and n.facts and n.facts.title:
         words = re.findall(r"[a-z0-9]+", n.facts.title.lower().replace(brand, ""))
+    if INFORMATIONAL & set(words) or not OFFER_WORDS & set(words):
+        return ()  # articles and comparisons don't compete with the landing page for the same search
     core = tuple(sorted({w for w in words if w not in STOP and w not in MODIFIERS and len(w) > 1}))
     return core
 

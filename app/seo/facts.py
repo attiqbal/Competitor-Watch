@@ -277,7 +277,7 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
 
     html_tag = soup.find("html")
     f.lang = (html_tag.get("lang") or "").strip() or None if html_tag else None
-    titles = soup.find_all("title")
+    titles = [t for t in soup.find_all("title") if t.find_parent(["svg", "symbol"]) is None]  # SVG icons have <title>s too
     f.title_count = len(titles)
     f.title = " ".join(titles[0].get_text(" ", strip=True).split()) if titles else None
     md = soup.find("meta", attrs={"name": re.compile("^description$", re.I)})

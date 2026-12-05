@@ -91,8 +91,9 @@ def www_resolve(site, base: str) -> dict | None:
         r = site._raw("GET", url, follow_redirects=False)
     except httpx.HTTPError:
         return {"other": url, "status": None, "redirects": None}  # the other name doesn't resolve: fine
-    loc = r.headers.get("location", "")
-    return {"other": url, "status": r.status_code, "redirects": r.status_code in (301, 308, 302, 307) and host in loc}
+    loc_host = urlparse(r.headers.get("location", "")).netloc.lower()
+    return {"other": url, "status": r.status_code,
+            "redirects": r.status_code in (301, 308, 302, 307) and loc_host == host.lower()}
 
 
 def soft_404_probe(site, base: str) -> int | None:

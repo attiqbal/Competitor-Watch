@@ -98,8 +98,9 @@ def coverage(*, kind: str, crawl: dict | None, sample_pages: int, refused_pages:
     """Areas and whether each was measured. weight = share of the overall picture."""
     areas = []
 
-    def add(key, label, weight, status, detail, enable=""):
-        areas.append({"key": key, "label": label, "weight": weight, "status": status, "detail": detail, "how_to_enable": enable})
+    def add(key, label, weight, status, detail, enable="", fraction=None):
+        areas.append({"key": key, "label": label, "weight": weight, "status": status, "detail": detail, "how_to_enable": enable,
+                      "fraction": fraction})
 
     if crawl and crawl.get("finished"):
         add("pages", "Pages crawled", 20, "measured", f"All {crawl['html_pages']} pages found by following links and the sitemap.")
@@ -107,7 +108,8 @@ def coverage(*, kind: str, crawl: dict | None, sample_pages: int, refused_pages:
         add("pages", "Pages crawled", 20, "partial",
             f"{crawl['html_pages']} pages crawled of {crawl['discovered']} found; stopped because {crawl['stopped_because']}. "
             "Issues on pages we didn't reach aren't in the score.",
-            "Raise SEO_CRAWL_MAX_PAGES, or allow our crawler (crawler-access signature) if the site rate-limited it.")
+            "Raise SEO_CRAWL_MAX_PAGES, or allow our crawler (crawler-access signature) if the site rate-limited it.",
+            fraction=min(0.9, crawl["html_pages"] / max(1, crawl["discovered"])))
     else:
         add("pages", "Pages crawled", 20, "partial", f"Sample of {sample_pages} main pages only (full crawl not run).",
             "Run the full audit on your own site.")
@@ -151,7 +153,13 @@ def coverage(*, kind: str, crawl: dict | None, sample_pages: int, refused_pages:
         add("authority", "Authority (backlinks, domain age)", 15, "not_measured", "Not measured: " + (backlinks_reason or "no data source."),
             "Connect DataForSEO (live mode).")
     total = sum(a["weight"] for a in areas)
-    got = sum(a["weight"] * (1 if a["status"] == "measured" else 0.5 if a["status"] == "partial" else 0) for a in areas)
+    def share(a):
+        if a["status"] == "measured":
+            return 1.0
+        if a["status"] == "partial":
+            return a["fraction"] if a.get("fraction") is not None else 0.5
+        return 0.0
+    got = sum(a["weight"] * share(a) for a in areas)
     return {
         "percent": round(100 * got / total),
         "complete": all(a["status"] == "measured" for a in areas),
