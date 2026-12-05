@@ -49,6 +49,19 @@ DATAFORSEO_LOGIN = env("DATAFORSEO_LOGIN")
 DATAFORSEO_PASSWORD = env("DATAFORSEO_PASSWORD")
 DATAFORSEO_LOCATION_CODE = int(env("DATAFORSEO_LOCATION_CODE", "2826"))  # 2826 = United Kingdom
 
+# One-click fixes for Shopify stores (app/fixes/). Create the app in Shopify's Dev Dashboard
+# (see docs/auto-fix.md); without these, Shopify connect is switched off and the fixes page
+# still offers ready-to-paste fixes.
+SHOPIFY_API_KEY = env("SHOPIFY_API_KEY")            # the app's client id
+SHOPIFY_API_SECRET = env("SHOPIFY_API_SECRET")      # the app's client secret
+SHOPIFY_SCOPES = env("SHOPIFY_SCOPES", "read_products,write_products,write_files")
+SHOPIFY_API_VERSION = env("SHOPIFY_API_VERSION", "2026-10")
+SHOPIFY_EMBED_HANDLE = env("SHOPIFY_EMBED_HANDLE", "seo-schema")  # blocks/<handle>.liquid in the theme app extension
+# Key that encrypts stored Shopify tokens. Defaults to one derived from SECRET_KEY.
+TOKEN_ENCRYPTION_KEY = env("TOKEN_ENCRYPTION_KEY")
+# Where "done for you" fix requests are emailed (defaults to the admin emails).
+FIX_REQUESTS_EMAIL = env("FIX_REQUESTS_EMAIL")
+
 # Crawling
 MAX_PRODUCTS_PER_COMPETITOR = int(env("MAX_PRODUCTS_PER_COMPETITOR", "30"))
 MAX_COMPETITORS_PER_USER = int(env("MAX_COMPETITORS_PER_USER", "5"))

@@ -22,7 +22,7 @@ templates.env.globals.update(
     compact=report_view.fmt_compact,
     money=report_view.fmt_money,
     ordinal=lambda n: "th" if 10 <= (n or 0) % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get((n or 0) % 10, "th"),
-    asset_v="4",
+    asset_v="5",
     year=datetime.now().year,
 )
 

@@ -18,13 +18,14 @@ from typing import Callable
 from app import crawler, fetch
 from app.intel import advice as advice_mod
 from app.intel import opportunities
-from app.intel import dataforseo, discovery, evidence, niche as niche_mod, pricing, visibility
+from app.intel import dataforseo, discovery, evidence, niche as niche_mod, pricing, questions as questions_mod, visibility
 
 log = logging.getLogger(__name__)
 
 MAX_AUTO_COMPETITORS = 5
 MAX_TOTAL_COMPETITORS = 6
 CANDIDATES_TO_READ = 8
+REPORT_AI_QUESTIONS = 3  # each costs about $0.07 across ChatGPT, Gemini and Google; weekly tracking asks more
 
 
 def _profile(url: str, limit: int = 12) -> dict:
@@ -47,7 +48,10 @@ def _soft(notes: list[str], what: str, fn, *args, default=None, **kwargs):
         return default
 
 
-def run(url: str, manual_competitors: list[str] | None = None, progress: Callable[[str], None] | None = None) -> dict:
+def run(url: str, manual_competitors: list[str] | None = None, progress: Callable[[str], None] | None = None,
+        removed: list[str] | None = None, confirmed: bool = False) -> dict:
+    """removed: competitors the owner took off the list (never suggested again).
+    confirmed: the owner confirmed the list, so use exactly manual_competitors and skip automatic discovery."""
     step = progress or (lambda _msg: None)
     domain = crawler.domain_of(url)
     mode = dataforseo.mode()
@@ -60,7 +64,7 @@ def run(url: str, manual_competitors: list[str] | None = None, progress: Callabl
         notes.append("Search rankings are off (no DataForSEO key), so add competitors yourself.")
 
     try:
-        return _run(report, url, domain, manual_competitors or [], step, search)
+        return _run(report, url, domain, manual_competitors or [], step, search, removed or [], confirmed)
     except dataforseo.BudgetExceeded as exc:
         notes.append(str(exc))
         report.setdefault("you", {"domain": domain})
@@ -71,7 +75,8 @@ def run(url: str, manual_competitors: list[str] | None = None, progress: Callabl
         return report
 
 
-def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, search: bool) -> dict:
+def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, search: bool,
+         removed: list[str] | None = None, confirmed: bool = False) -> dict:
     notes = report["notes"]
 
     # 1. You
@@ -101,8 +106,12 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
         d = crawler.domain_of(extra_url)
         if d != domain and all(m["domain"] != d for m in manual):
             manual.append({"domain": d, "url": extra_url})
-    found = discovery.gather(domain, niche, manual)
+    found = discovery.gather(domain, niche, manual, my_rankings=my_rankings, my_traffic=me.get("traffic"),
+                             blocked=removed, auto=not confirmed)
     notes += found["errors"]
+    report["market_keywords"] = found["market_keywords"][:20]
+    report["removed_competitors"] = sorted({r for r in removed or [] if r})
+    report["confirmed_competitors"] = confirmed
     manual_c = [c for c in found["candidates"] if "manual" in c["found_by"]]
     auto_c = [c for c in found["candidates"] if "manual" not in c["found_by"]][:CANDIDATES_TO_READ]
     to_read = manual_c + auto_c
@@ -114,10 +123,18 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
         c["url"] = c.get("url") or f"https://{c['domain']}"
         c["site"] = prof
         c["niche"] = niche_mod.detect(prof, c["domain"]) if not prof.get("error") else {}
-    finalists = discovery.finalize(manual_c, niche, len(found["serps"]), limit=MAX_TOTAL_COMPETITORS)
-    finalists += discovery.finalize(auto_c, niche, len(found["serps"]), limit=MAX_AUTO_COMPETITORS)
+    sells_online = bool(my_site.get("product_count") or my_site.get("products_with_price_data"))
+    finalists = discovery.finalize(manual_c, niche, len(found["serps"]), limit=MAX_TOTAL_COMPETITORS, you_sell_online=sells_online)
+    finalists += discovery.finalize(auto_c, niche, len(found["serps"]), limit=MAX_AUTO_COMPETITORS, you_sell_online=sells_online)
     competitors = finalists[:MAX_TOTAL_COMPETITORS]
-    report["excluded_sites"] = found["excluded"][:10]
+    picked = {c["domain"] for c in competitors}
+    # Runners-up the owner can add with one click, best first: read but not picked, then not read.
+    report["other_candidates"] = [
+        {k: c.get(k) for k in ("domain", "traffic", "why_competitor", "relevance") if c.get(k) is not None}
+        | {"why_competitor": c.get("why_competitor") or discovery.explain(c, niche, len(found["serps"]))}
+        for c in found["candidates"] if c["domain"] not in picked and "manual" not in c["found_by"]
+    ][:8]
+    report["excluded_sites"] = found["excluded"][:12]
 
     # Words that say what you sell, and every site's own name, so missed searches stay on-topic and brand-free.
     my_brands = opportunities.own_brand_stems(domain, niche.get("brand_words") or [], my_site)
@@ -159,13 +176,16 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
         report["opportunities"] = opportunities.build(
             domain=domain, my_rankings=my_rankings, gaps=gaps, own_brands=my_brands, site=my_site, vocab=vocab)
 
-    # AI answers
-    if search:
-        step("Checking what AI assistants recommend")
-        shops = [{"domain": domain, "brand": visibility.brand_name(domain, my_site.get("title")), "is_you": True}] + [
-            {"domain": c["domain"], "brand": visibility.brand_name(c["domain"], (c.get("site") or {}).get("title"))} for c in competitors
-        ]
-        vis = _soft(notes, "AI-search visibility", visibility.check, shops, niche, serps=found["serps"])
+    # AI answers: the questions buyers would ask, written from what the site actually sells.
+    shops = [{"domain": domain, "brand": visibility.brand_name(domain, my_site.get("title")), "is_you": True}] + [
+        {"domain": c["domain"], "brand": visibility.brand_name(c["domain"], (c.get("site") or {}).get("title"))} for c in competitors
+    ]
+    qs = questions_mod.generate(my_site, domain, niche, search_keywords=search_kws, brand_name=shops[0]["brand"],
+                                competitors=[s["brand"] for s in shops[1:]], limit=6)
+    report["ai_questions"] = qs
+    if search and qs:
+        step("Asking AI assistants your buyers' questions")
+        vis = _soft(notes, "AI-search visibility", visibility.check, shops, [q["text"] for q in qs], max_questions=REPORT_AI_QUESTIONS)
         if vis:
             report["ai_visibility"] = vis
             notes += vis.pop("errors", [])
@@ -196,6 +216,8 @@ def _run(report: dict, url: str, domain: str, manual_urls: list[str], step, sear
     if report["crawl"]["refused"]:
         notes.append(f"{report['crawl']['refused']} page(s) couldn't be read at all: the store kept refusing our crawler "
                      "and no fallback was available. They are left out of the scores and price comparisons.")
+    if report.get("ai_visibility"):
+        report["ai_visibility"]["advice"] = visibility.how_to_get_mentioned(report["ai_visibility"], visibility.aeo_blockers(me.get("seo_audit")))
 
     for c in competitors:
         c.pop("niche", None)  # internal; keep the report small
@@ -289,3 +311,4 @@ def _seo_scores(me: dict, competitors: list[dict]) -> None:
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(fetch.in_context(one), [me] + competitors))
+

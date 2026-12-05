@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from app import analysis, backup, config, crawler, db, diff, emailer, plans, progress, tasks
-from app.intel import dataforseo, digest as intel_digest, tracking
+from app.intel import ai_watch, dataforseo, digest as intel_digest, tracking
 
 log = logging.getLogger(__name__)
 
@@ -111,7 +111,13 @@ def build_digest(user) -> tuple[str, str, list[int]] | None:
     except Exception:  # noqa: BLE001 - the digest must still go out
         log.exception("Results section failed for user %s", user["id"])
         results = None
+    ai_answers = None
+    try:
+        ai_answers = ai_watch.summary(user)
+    except Exception as exc:  # noqa: BLE001 - the AI section is optional; never lose the digest over it
+        log.info("AI-answer summary failed for user %s: %s", user["id"], exc)
     html = _templates.get_template("digest_email.html").render(
+        ai_answers=ai_answers,
         results=results,
         app_name=config.APP_NAME,
         app_url=config.APP_URL,
@@ -146,13 +152,26 @@ def daily() -> None:
 
 
 def weekly_refresh() -> None:
-    """The night before digests: check every competitor, with Google rankings."""
+    """The night before digests: check every competitor, with Google rankings, and ask AI the buyer questions."""
     log.info("Weekly refresh queued for %d competitors", check_all(with_keywords=True))
     n = 0
     for user in db.all_users():
         if progress.recheck_due(user) and tasks.enqueue("site_recheck", {"user_id": user["id"]}, dedupe_key=f"recheck:{user['id']}"):
             n += 1
     log.info("Results re-check queued for %d sites", n)
+    log.info("AI-answer checks queued for %d users", queue_ai_checks())
+
+
+def queue_ai_checks() -> int:
+    """One AI-answer check per user whose plan includes it and who has a site to track."""
+    if not dataforseo.enabled():
+        return 0
+    count = 0
+    for user in db.all_users():
+        if ai_watch.question_limit(user) and (user["store_url"] or db.list_reports(user["id"])):
+            if tasks.enqueue("ai_watch", {"user_id": user["id"]}, dedupe_key=f"ai_watch:{user['id']}"):
+                count += 1
+    return count
 
 
 def weekly() -> None:
@@ -184,6 +203,13 @@ def _job_digest(payload: dict) -> None:
         send_digest(user)
 
 
+@tasks.handler("ai_watch")
+def _job_ai_watch(payload: dict) -> None:
+    user = db.get_user(int(payload["user_id"]))
+    if user is not None:
+        ai_watch.run(user)
+
+
 @tasks.handler("site_recheck")
 def _job_site_recheck(payload: dict) -> None:
     progress.recheck_site(int(payload["user_id"]))
@@ -201,7 +227,8 @@ def _job_rank_collect(payload: dict) -> None:
 
 @tasks.handler("analysis")
 def _job_analysis(payload: dict) -> None:
-    analysis.run(payload["token"], payload["url"], payload.get("manual") or [])
+    analysis.run(payload["token"], payload["url"], payload.get("manual") or [],
+                 removed=payload.get("removed") or [], confirmed=bool(payload.get("confirmed")))
 
 
 def start_scheduler():

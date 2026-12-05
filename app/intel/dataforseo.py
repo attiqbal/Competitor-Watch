@@ -170,6 +170,41 @@ def clean_domain(value: str | None) -> str:
     return v[4:] if v.startswith("www.") else v
 
 
+GOOGLE_HOSTS = {"google.com", "google.co.uk"}
+_DOMAIN_LIKE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+
+
+_GOOGLE = re.compile(r"(^|\.)(google\.[a-z.]+|googleusercontent\.com|vertexaisearch\.cloud\.google\.com|gstatic\.com)$")
+
+
+def _is_google(domain: str) -> bool:
+    domain = domain or ""
+    return domain in GOOGLE_HOSTS or domain.startswith("google.") or bool(_GOOGLE.search(domain))
+
+
+def result_site(item: dict) -> tuple[str, str | None]:
+    """(domain, url) of one Google result.
+
+    Google now sends result links through google.com/goto redirects, and DataForSEO passes those on: the
+    item's domain and url say google.com. The real site is still in the breadcrumb
+    ("https://padelmarket.com › blogs") or the website name. Returns ("", None) when it can't be told."""
+    domain = clean_domain(item.get("domain") or item.get("url"))
+    url = item.get("url")
+    if domain and not _is_google(domain):
+        return domain, url
+    crumb = (item.get("breadcrumb") or "").strip()
+    if crumb.startswith("http"):
+        base = crumb.split()[0].rstrip("›·").strip()
+        d = clean_domain(base)
+        if d and not _is_google(d):
+            return d, base  # the breadcrumb's path is display text, not a real path, so link the site itself
+    for name in (item.get("website_name"), item.get("source")):
+        d = clean_domain(name)
+        if d and _DOMAIN_LIKE.match(d) and not _is_google(d):
+            return d, f"https://{d}"
+    return "", None
+
+
 def _organic(metrics: dict | None) -> dict:
     o = ((metrics or {}).get("organic")) or {}
     out = {"traffic": round(o.get("etv") or 0), "keywords": o.get("count") or 0}
@@ -223,6 +258,35 @@ def competitors(domain: str, limit: int = 30) -> list[dict]:
             **_organic(it.get("full_domain_metrics")),
             "shared_keywords": it.get("intersections") or 0,
             "avg_position": round(it.get("avg_position") or 0, 1) or None,
+        })
+    return out
+
+
+def serp_competitors(keywords: list[str], limit: int = 100) -> list[dict]:
+    """Sites that rank for a list of searches (up to 200), from DataForSEO Labs' stored Google results.
+
+    One cheap call instead of one live search per keyword, so discovery can look at every product search a
+    shop cares about, even when the shop itself ranks for none of them yet."""
+    kws = list(dict.fromkeys(k.strip().lower() for k in keywords if k and k.strip()))[:200]
+    if not kws:
+        return []
+    res = call(
+        "dataforseo_labs/google/serp_competitors/live",
+        {"keywords": kws, **location(), "item_types": ["organic"], "include_subdomains": True, "limit": limit},
+    )
+    out = []
+    for it in res.get("items") or []:
+        d = clean_domain(it.get("domain"))
+        if not d or _is_google(d):
+            continue
+        positions = it.get("keywords_positions") or {}
+        out.append({
+            "domain": d,
+            "keywords_count": it.get("keywords_count") or len(positions),
+            "avg_position": it.get("avg_position"),
+            "visibility": it.get("visibility") or 0,
+            "etv_on_keywords": round(it.get("etv") or 0),
+            "positions": {k: min(v) if isinstance(v, list) and v else v for k, v in positions.items()},
         })
     return out
 
@@ -325,9 +389,12 @@ def serp(keyword: str, depth: int = 20) -> dict:
     for it in res.get("items") or []:
         kind = it.get("type")
         if kind == "organic":
+            site, link = result_site(it)
+            if not site:
+                continue
             organic.append({
-                "domain": clean_domain(it.get("domain") or it.get("url")),
-                "url": it.get("url"),
+                "domain": site,
+                "url": link,
                 "rank": it.get("rank_group"),
                 "title": it.get("title"),
             })
@@ -336,7 +403,7 @@ def serp(keyword: str, depth: int = 20) -> dict:
             overview_text.append(text)
             overview_refs += refs
         elif kind in ("popular_products", "shopping", "paid"):
-            shopping.append({"type": kind, "domain": clean_domain(it.get("domain") or it.get("url")), "title": it.get("title")})
+            shopping.append({"type": kind, "domain": result_site(it)[0], "title": it.get("title")})
     return {
         "keyword": keyword,
         "organic": organic,
@@ -351,8 +418,33 @@ def _overview_parts(item: dict) -> tuple[str, list[dict]]:
     text = item.get("markdown") or "\n".join(texts)
     refs = []
     for ref in (item.get("references") or []) + [r for sub in item.get("items") or [] for r in sub.get("references") or []]:
-        refs.append({"domain": clean_domain(ref.get("domain") or ref.get("url")), "url": ref.get("url"), "title": ref.get("title") or ref.get("source")})
+        # Unwrap google.com/url?url=... redirects first; if the link stays on Google, fall back to the
+        # breadcrumb or website name, as for organic results.
+        link = real_link(ref.get("url"))
+        domain = clean_domain(link) if link else ""
+        if not domain or _is_google(domain):
+            domain, link = result_site(ref)
+        refs.append({"domain": domain, "url": link, "title": ref.get("title") or ref.get("source"), "source": ref.get("source")})
     return text or "", refs
+
+
+def real_link(url: str | None) -> str | None:
+    """The site a link really points to. Google wraps some links in redirects (google.com/url?url=...,
+    /search?q=...); those are unwrapped, and links that stay on Google (a search page, a grounding
+    redirect) return None, because they say nothing about which site was cited."""
+    if not url:
+        return None
+    parsed = urlparse(url)
+    if not _is_google(clean_domain(parsed.netloc)):
+        return url
+    from urllib.parse import parse_qs
+
+    q = parse_qs(parsed.query)
+    for key in ("url", "q", "u"):
+        for v in q.get(key) or []:
+            if v.startswith("http") and not _is_google(clean_domain(v)):
+                return v
+    return None
 
 
 def ai_mode(keyword: str) -> dict:
@@ -368,19 +460,82 @@ def ai_mode(keyword: str) -> dict:
 
 
 LLM_ENGINES = {
-    "chatgpt": ("ai_optimization/chat_gpt/llm_responses/live", "gpt-4.1-mini"),
-    "gemini": ("ai_optimization/gemini/llm_responses/live", "gemini-2.5-flash"),
+    "chatgpt": "ai_optimization/chat_gpt/llm_responses",
+    "gemini": "ai_optimization/gemini/llm_responses",
 }
+# Preferred models, cheapest good one first. DataForSEO retires model names (the live run on 2026-12-04 got
+# "Invalid Field: 'model_name'" for gemini-2.5-flash), so the real list is read from its free models endpoint.
+MODEL_PREFERENCE = {
+    "chatgpt": [r"^gpt-4\.1-mini$", r"^gpt-4o-mini$", r"^gpt-5(\.\d+)?-mini$", r"mini"],
+    "gemini": [r"^gemini-[\d.]+-flash$", r"^gemini-[\d.]+-flash(-latest)?$", r"flash(?!.*lite)", r"flash"],
+}
+DEFAULT_MODELS = {"chatgpt": "gpt-4.1-mini", "gemini": "gemini-2.5-flash"}
+MODELS_TTL = timedelta(days=7)
+
+
+def _version_key(name: str) -> tuple:
+    return tuple(int(n) for n in re.findall(r"\d+", name)[:3])
+
+
+def llm_models(engine: str) -> list[dict]:
+    """[{model_name, web_search_supported}] from DataForSEO's free models list (cached for a week)."""
+    if mode() not in ("live", "sandbox"):
+        return []
+    path = f"{LLM_ENGINES[engine]}/models"
+    key = _key(f"{mode()}:{path}", {})
+    cached = store.cache_get(key, MODELS_TTL)
+    if cached is not None:
+        return cached.get("models") or []
+    base = "https://sandbox.dataforseo.com/v3" if mode() == "sandbox" else "https://api.dataforseo.com/v3"
+    resp = httpx.get(f"{base}/{path}", auth=(config.DATAFORSEO_LOGIN, config.DATAFORSEO_PASSWORD), timeout=60)
+    resp.raise_for_status()
+    task = (resp.json().get("tasks") or [{}])[0]
+    models = [{"model_name": r.get("model_name"), "web_search_supported": r.get("web_search_supported")}
+              for r in task.get("result") or [] if r.get("model_name")]
+    store.cache_put(key, path, {"models": models})
+    return models
+
+
+def pick_model(engine: str, refresh: bool = False) -> str:
+    """DATAFORSEO_<ENGINE>_MODEL if set, else the preferred model DataForSEO lists today (with web search)."""
+    configured = config.env(f"DATAFORSEO_{engine.upper()}_MODEL")
+    if configured and not refresh:
+        return configured
+    try:
+        if refresh:
+            store.cache_delete(_key(f"{mode()}:{LLM_ENGINES[engine]}/models", {}))
+        models = [m["model_name"] for m in llm_models(engine) if m.get("web_search_supported") is not False]
+    except Exception as exc:  # noqa: BLE001
+        log.info("Could not read %s models: %s", engine, exc)
+        models = []
+    for pattern in MODEL_PREFERENCE[engine]:
+        hits = [m for m in models if re.search(pattern, m) and "preview" not in m]
+        if hits:
+            return sorted(hits, key=_version_key)[-1]
+    return DEFAULT_MODELS[engine]
 
 
 def llm_answer(engine: str, prompt: str) -> dict:
-    """Ask ChatGPT or Gemini (with web search on, as a shopper would) and return text + cited sites."""
-    path, default_model = LLM_ENGINES[engine]
-    model = config.env(f"DATAFORSEO_{engine.upper()}_MODEL", default_model)
-    task = {"user_prompt": prompt, "model_name": model, "web_search": True, "max_output_tokens": 1000}
+    """Ask ChatGPT or Gemini (with web search on, as a shopper would) and return text, cited sites,
+    and the searches the model ran (fan-out queries)."""
+    model = pick_model(engine)
+    try:
+        return _llm_answer(engine, prompt, model)
+    except DataForSEOError as exc:
+        if "model_name" not in str(exc) or mode() == "demo":
+            raise
+        better = pick_model(engine, refresh=True)
+        if better == model:
+            raise
+        log.info("%s model %s rejected, retrying with %s", engine, model, better)
+        return _llm_answer(engine, prompt, better)
+
+
+def _llm_answer(engine: str, prompt: str, model: str) -> dict:
+    task = {"user_prompt": prompt[:500], "model_name": model, "web_search": True, "max_output_tokens": 1200}
     if engine == "chatgpt":
         task["web_search_country_iso_code"] = config.env("DATAFORSEO_COUNTRY", "GB")
-    res = call(path, task, ttl=LIVE_TTL)
+    res = call(f"{LLM_ENGINES[engine]}/live", task, ttl=LIVE_TTL)
     text, refs = [], []
     for it in res.get("items") or []:
         if it.get("type") not in (None, "message"):
@@ -391,9 +546,11 @@ def llm_answer(engine: str, prompt: str) -> dict:
             if sec.get("text"):
                 text.append(sec["text"])
             for ann in sec.get("annotations") or []:
-                link = ann.get("direct_url") or ann.get("url")  # Gemini's url is a Google redirect
-                refs.append({"domain": clean_domain(link), "url": link, "title": ann.get("title")})
-    return {"text": "\n".join(text), "references": _dedupe(refs)}
+                link = real_link(ann.get("direct_url") or ann.get("url"))  # Gemini's url is a Google redirect
+                if link:
+                    refs.append({"domain": clean_domain(link), "url": link, "title": ann.get("title")})
+    return {"text": "\n".join(text), "references": _dedupe(refs), "model": res.get("model_name") or model,
+            "fan_out": [q for q in res.get("fan_out_queries") or [] if isinstance(q, str)][:8]}
 
 
 def _dedupe(refs: list[dict]) -> list[dict]:

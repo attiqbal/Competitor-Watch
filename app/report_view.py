@@ -413,17 +413,22 @@ def _ai(data: dict, rows: list[dict]) -> dict | None:
         prompts.append({
             "prompt": p.get("prompt"),
             "engines": [
-                {"name": engines.get(e, e), "you": you in (v.get("mentioned") or []) or you in (v.get("cited") or []),
-                 "mentioned": v.get("mentioned") or []}
+                {"name": engines.get(e, e), "shown": v.get("shown", True),
+                 "you": you in (v.get("mentioned") or []) or you in (v.get("cited") or []),
+                 "mentioned": v.get("mentioned") or [], "brands": (v.get("brands") or [])[:4]}
                 for e, v in res.items()
             ],
         })
+    asked = {p["prompt"] for p in prompts}
     return {
         "share": share,
         "engines": [engines.get(e, e) for e in ai.get("engines") or []],
         "prompts": prompts,
         "answers_checked": ai.get("answers_checked"),
         "elsewhere": (ai.get("often_cited_elsewhere") or [])[:6],
+        "named_elsewhere": (ai.get("often_named_elsewhere") or [])[:6],
+        "advice": (ai.get("advice") or [])[:5],
+        "more_questions": [q["text"] for q in data.get("ai_questions") or [] if q.get("text") not in asked],
         "you_share": next((_num(s.get("share_pct")) for s in share if s["is_you"]), 0) or 0,
     }
 
@@ -534,5 +539,9 @@ def build(data: dict) -> dict:
         "price_matches": data.get("price_matches") or [],
         "evidence": data.get("evidence") or [],
         "excluded": data.get("excluded_sites") or [],
+        "suggestions": [c for c in data.get("other_candidates") or [] if c.get("domain")],
+        "removed": data.get("removed_competitors") or [],
+        "confirmed": bool(data.get("confirmed_competitors")),
+        "market_keywords": data.get("market_keywords") or [],
         "grounding": advice.get("grounding") or None,
     }

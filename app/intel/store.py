@@ -37,6 +37,28 @@ CREATE TABLE IF NOT EXISTS intel_price_history (
     seen_at TEXT NOT NULL
 );
 
+-- The buyer questions each user tracks in AI answers (generated from their site, editable).
+CREATE TABLE IF NOT EXISTS ai_questions (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    intent TEXT,
+    source TEXT NOT NULL DEFAULT 'auto',   -- auto | user
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+-- One weekly (or on-demand) check of those questions across AI engines: the full result as JSON.
+CREATE TABLE IF NOT EXISTS ai_visibility_runs (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    run_at TEXT NOT NULL,
+    answers INTEGER NOT NULL DEFAULT 0,
+    result TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_questions_user ON ai_questions (user_id, position);
+CREATE INDEX IF NOT EXISTS idx_ai_runs_user ON ai_visibility_runs (user_id, run_at);
 CREATE INDEX IF NOT EXISTS idx_intel_price ON intel_price_history (competitor_id, url, seen_at);
 CREATE INDEX IF NOT EXISTS idx_intel_usage ON intel_api_usage (called_at);
 """
@@ -78,6 +100,12 @@ def cache_put(key: str, path: str, response: dict) -> None:
             "INSERT OR REPLACE INTO intel_cache (key, path, response, fetched_at) VALUES (?, ?, ?, ?)",
             (key, path, json.dumps(response), _now().isoformat(timespec="seconds")),
         )
+
+
+def cache_delete(key: str) -> None:
+    init()
+    with db.session() as conn:
+        conn.execute("DELETE FROM intel_cache WHERE key = ?", (key,))
 
 
 # ---------- spend ----------
@@ -141,3 +169,45 @@ def price_history(competitor_id: int, url: str | None = None, days: int = 90) ->
     with db.session() as conn:
         rows = conn.execute(sql + " ORDER BY seen_at", args).fetchall()
     return [dict(r) for r in rows]
+
+
+# ---------- AI-answer tracking ----------
+
+def ai_questions(user_id: int) -> list[dict]:
+    init()
+    with db.session() as conn:
+        rows = conn.execute("SELECT id, text, intent, source FROM ai_questions WHERE user_id = ? ORDER BY position, id", (user_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def set_ai_questions(user_id: int, questions: list[dict]) -> None:
+    """Replace a user's questions: [{"text", "intent"?, "source"?}]."""
+    init()
+    stamp = _now().isoformat(timespec="seconds")
+    with db.session() as conn:
+        conn.execute("DELETE FROM ai_questions WHERE user_id = ?", (user_id,))
+        conn.executemany(
+            "INSERT INTO ai_questions (user_id, text, intent, source, position, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            [(user_id, q["text"], q.get("intent"), q.get("source") or "auto", i, stamp) for i, q in enumerate(questions)],
+        )
+
+
+def add_ai_run(user_id: int, result: dict) -> int:
+    init()
+    with db.session() as conn:
+        cur = conn.execute(
+            "INSERT INTO ai_visibility_runs (user_id, run_at, answers, result) VALUES (?, ?, ?, ?)",
+            (user_id, _now().isoformat(timespec="seconds"), int(result.get("answers_checked") or 0), json.dumps(result)),
+        )
+        return int(cur.lastrowid)
+
+
+def ai_runs(user_id: int, limit: int = 12) -> list[dict]:
+    """Newest first: [{"id", "run_at", "answers", "result"}]."""
+    init()
+    with db.session() as conn:
+        rows = conn.execute(
+            "SELECT id, run_at, answers, result FROM ai_visibility_runs WHERE user_id = ? ORDER BY run_at DESC, id DESC LIMIT ?",
+            (user_id, limit),
+        ).fetchall()
+    return [{"id": r["id"], "run_at": r["run_at"], "answers": r["answers"], "result": json.loads(r["result"])} for r in rows]

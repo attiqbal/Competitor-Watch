@@ -63,8 +63,14 @@ def export_data(user_id: int) -> dict:
         reports = [dict(r) for r in conn.execute("SELECT token, url, status, created_at FROM reports WHERE user_id = ?", (user_id,))]
         # the signatures themselves are access keys to the shop, so the export lists only where and until when
         sigs = [dict(r) for r in conn.execute("SELECT host, expires_at, created_at FROM crawl_signatures WHERE user_id = ?", (user_id,))]
+        shops = [dict(r) for r in conn.execute(
+            "SELECT shop, shop_name, primary_url, scopes, store_facts, installed_at, last_scan_at FROM shop_connections WHERE user_id = ?", (user_id,))]
+        fixes = [dict(r) for r in conn.execute(
+            "SELECT shop, kind, target_label, before, after, status, created_at, applied_at, reverted_at FROM fixes WHERE user_id = ?", (user_id,))]
+        fix_requests = [dict(r) for r in conn.execute("SELECT * FROM fix_requests WHERE user_id = ?", (user_id,))]
     return {"exported_at": db.now(), "account": user, "competitors": comps, "changes": changes,
-            "digests": digests, "reports": reports, "crawler_signatures": sigs}
+            "digests": digests, "reports": reports, "crawler_signatures": sigs,
+            "shopify_connections": shops, "fixes": fixes, "fix_requests": fix_requests}
 
 
 def delete_user(user_id: int) -> None:
@@ -78,6 +84,7 @@ def delete_user(user_id: int) -> None:
             log.exception("Couldn't cancel subscription for deleted user %s", user_id)
     with db.session() as conn:
         conn.execute("DELETE FROM reports WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM fix_requests WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))  # cascades to competitors, changes, digests
     log.info("account.deleted user=%s", user_id)
 

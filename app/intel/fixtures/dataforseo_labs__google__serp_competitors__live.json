@@ -1,0 +1,140 @@
+{
+ "version": "0.1.20261120",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0.51 sec.",
+ "cost": 0.0153,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "12040000-0000-0000-0000-000000000001",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0.45 sec.",
+   "cost": 0.0153,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "dataforseo_labs",
+    "google",
+    "serp_competitors",
+    "live"
+   ],
+   "data": {
+    "api": "dataforseo_labs",
+    "function": "serp_competitors",
+    "se_type": "google",
+    "keywords": [
+     "{{keyword}}"
+    ]
+   },
+   "result": [
+    {
+     "se_type": "google",
+     "location_code": 2826,
+     "language_code": "en",
+     "total_count": 5,
+     "items_count": 5,
+     "items": [
+      {
+       "se_type": "google",
+       "domain": "wickandwillow.example",
+       "avg_position": 4,
+       "median_position": 4,
+       "rating": 864,
+       "etv": 1840.5,
+       "keywords_count": 9,
+       "visibility": 3.1,
+       "relevant_serp_items": 9,
+       "keywords_positions": {
+        "soy candles": [
+         3
+        ],
+        "wax melts": [
+         2
+        ],
+        "scented candles": [
+         5
+        ]
+       }
+      },
+      {
+       "se_type": "google",
+       "domain": "emberandoak.example",
+       "avg_position": 7,
+       "median_position": 7,
+       "rating": 558,
+       "etv": 620.2,
+       "keywords_count": 6,
+       "visibility": 1.6,
+       "relevant_serp_items": 6,
+       "keywords_positions": {
+        "soy candles": [
+         6
+        ],
+        "wooden wick candles": [
+         1
+        ]
+       }
+      },
+      {
+       "se_type": "google",
+       "domain": "www.amazon.co.uk",
+       "avg_position": 3,
+       "median_position": 3,
+       "rating": 970,
+       "etv": 9100.0,
+       "keywords_count": 10,
+       "visibility": 5.2,
+       "relevant_serp_items": 10,
+       "keywords_positions": {
+        "soy candles": [
+         1
+        ],
+        "wax melts": [
+         1
+        ]
+       }
+      },
+      {
+       "se_type": "google",
+       "domain": "theglowhouse.example",
+       "avg_position": 9,
+       "median_position": 9,
+       "rating": 364,
+       "etv": 210.0,
+       "keywords_count": 4,
+       "visibility": 0.8,
+       "relevant_serp_items": 4,
+       "keywords_positions": {
+        "soy candles": [
+         9
+        ],
+        "candle gift sets": [
+         4
+        ]
+       }
+      },
+      {
+       "se_type": "google",
+       "domain": "thecandlereview.example",
+       "avg_position": 12,
+       "median_position": 12,
+       "rating": 264,
+       "etv": 40.0,
+       "keywords_count": 3,
+       "visibility": 0.15,
+       "relevant_serp_items": 3,
+       "keywords_positions": {
+        "best soy candles uk": [
+         2
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

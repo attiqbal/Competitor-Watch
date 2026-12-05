@@ -213,6 +213,48 @@
       <ul class="list-plain" style="margin-top:8px">{% for e in v.excluded %}<li><b class="nowrap">{{ e.domain }}</b><span class="muted small">{{ e.reason }}</span></li>{% endfor %}</ul>
     </details>
     {% endif %}
+
+    {# ---------- confirm / change competitors ---------- #}
+    <div class="comp-edit" id="competitors-edit">
+      <div class="comp-edit-head">
+        <div>
+          <h3>{% if v.confirmed %}Your chosen competitors{% else %}Are these the right competitors?{% endif %}</h3>
+          <p class="muted small">{% if v.confirmed %}You picked this list. Change it any time; the report is rebuilt with your choice.{% else %}We picked them from Google data. Untick any that aren't real rivals, add ones we missed, and we'll rebuild the report. It won't use up one of your monthly reports.{% endif %}</p>
+        </div>
+      </div>
+      <form method="post" action="/r/{{ token }}/competitors" class="comp-edit-form">
+        {% if v.competitors %}
+        <fieldset><legend class="small">Keep</legend>
+          {% for r in v.competitors %}
+          <label class="check comp-opt"><input type="checkbox" name="keep" value="{{ r.domain }}" checked>
+            <span><b>{{ r.domain }}</b>{% if r.why_competitor %}<span class="muted tiny">{{ r.why_competitor }}</span>{% endif %}</span></label>
+          {% endfor %}
+        </fieldset>
+        {% endif %}
+        {% if v.suggestions %}
+        <fieldset><legend class="small">Also found</legend>
+          {% for c in v.suggestions %}
+          <label class="check comp-opt"><input type="checkbox" name="add" value="{{ c.domain }}">
+            <span><b>{{ c.domain }}</b>{% if c.why_competitor %}<span class="muted tiny">{{ c.why_competitor }}</span>{% endif %}</span></label>
+          {% endfor %}
+        </fieldset>
+        {% endif %}
+        {% set giants = v.excluded|selectattr("traffic")|list %}
+        {% if giants %}
+        <fieldset><legend class="small">Bigger sites we left out</legend>
+          {% for e in giants %}
+          <label class="check comp-opt"><input type="checkbox" name="add" value="{{ e.domain }}">
+            <span><b>{{ e.domain }}</b><span class="muted tiny">{{ e.reason|capitalize }}</span></span></label>
+          {% endfor %}
+        </fieldset>
+        {% endif %}
+        <label class="small" for="extra-comps"><b>Add a competitor</b> <span class="muted">(website addresses, one per line)</span></label>
+        <textarea id="extra-comps" name="extra" rows="2" placeholder="rivalshop.co.uk"></textarea>
+        {% if v.removed %}<p class="muted tiny">You removed: {{ v.removed|join(", ") }}. We won't suggest them again unless you add them back.</p>{% endif %}
+        <button class="btn" type="submit">{{ icon("refresh", 16) }} Update competitors</button>
+        <span class="muted tiny">Up to 6. Takes a minute or two.</span>
+      </form>
+    </div>
   </section>
 
   {# ---------- fixes ---------- #}
@@ -400,19 +442,27 @@
   {# ---------- AI answers ---------- #}
   {% if v.ai %}
   <section class="card report-section" id="ai">
-    <div class="card-head"><div><h2>Do AI assistants recommend you?</h2><p>We asked {{ v.ai.engines|join(", ") if v.ai.engines else "AI assistants" }} the questions shoppers ask. This is how often each shop came up.</p></div></div>
+    <div class="card-head"><div><h2>Do AI assistants recommend you?</h2><p>We asked {{ v.ai.engines|join(", ") if v.ai.engines else "AI assistants" }} the questions your buyers ask{% if v.ai.answers_checked %} ({{ v.ai.answers_checked }} answers){% endif %}. This is how often each site was named or linked.</p></div></div>
     {% for s in v.ai.share %}
     <div class="share-row {{ 'you' if s.is_you }}"><span>{{ s.domain }}{% if s.is_you %} <span class="badge you">You</span>{% endif %}</span><div class="bar"><i style="width:{{ s.bar }}%"></i></div><span class="r num">{{ (s.share_pct or 0)|round|int }}%</span></div>
     {% endfor %}
     {% if v.ai.prompts %}
-    <h3 style="margin:22px 0 4px;font-size:15px">Example questions</h3>
+    <h3 style="margin:22px 0 4px;font-size:15px">The questions we asked</h3>
     {% for p in v.ai.prompts %}
     <div class="prompt"><q>{{ p.prompt }}</q><br>
-      {% for e in p.engines %}<span class="engine {{ 'yes' if e.you }}"><i></i>{{ e.name }}: {{ "mentions you" if e.you else ("names " ~ (e.mentioned[:2]|join(", ")) if e.mentioned else "names nobody here") }}</span>{% endfor %}
+      {% for e in p.engines %}<span class="engine {{ 'yes' if e.you }}"><i></i>{{ e.name }}: {% if not e.shown %}no AI answer shown{% elif e.you %}mentions you{% elif e.mentioned %}names {{ e.mentioned[:2]|join(", ") }}{% elif e.brands %}recommends {{ e.brands[:3]|join(", ") }}{% else %}names nobody here{% endif %}</span>{% endfor %}
     </div>
     {% endfor %}
     {% endif %}
-    {% if v.ai.elsewhere %}<p class="muted small" style="margin:14px 0 0">Also often named in these answers: {% for e in v.ai.elsewhere %}<b>{{ e.domain }}</b>{% if e.answers %} ({{ e.answers }}){% endif %}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+    {% if v.ai.named_elsewhere %}<p class="muted small" style="margin:14px 0 0">Brands AI recommended most: {% for b in v.ai.named_elsewhere %}<b>{{ b.brand }}</b> ({{ b.answers }}){{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+    {% if v.ai.elsewhere %}<p class="muted small" style="margin:6px 0 0">Sites AI linked to most: {% for e in v.ai.elsewhere %}<b>{{ e.domain }}</b>{% if e.answers %} ({{ e.answers }}){% endif %}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+    {% if v.ai.advice %}
+    <h3 style="margin:22px 0 6px;font-size:15px">How to get mentioned</h3>
+    <ol class="ai-advice" style="margin:0;padding-left:20px;line-height:1.5">
+      {% for a in v.ai.advice %}<li style="margin-bottom:8px"><b>{{ a.title }}.</b> {{ a.detail }} <span class="muted small">{{ a.why }}</span></li>{% endfor %}
+    </ol>
+    {% endif %}
+    {% if v.ai.more_questions %}<p class="muted small" style="margin:14px 0 0">Watch your competitors to track these every week, plus: {% for q in v.ai.more_questions %}"{{ q }}"{{ "; " if not loop.last }}{% endfor %}. You can edit the questions on your dashboard.</p>{% endif %}
   </section>
   {% endif %}
 

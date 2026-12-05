@@ -25,7 +25,7 @@ from app import config, observability
 log = logging.getLogger("app.access")
 
 CSRF_EXEMPT_PREFIXES = tuple(
-    p.strip() for p in config.env("CSRF_EXEMPT_PREFIXES", "/billing/webhook,/api/").split(",") if p.strip()
+    p.strip() for p in config.env("CSRF_EXEMPT_PREFIXES", "/billing/webhook,/api/,/shopify/webhooks").split(",") if p.strip()
 )
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -88,6 +88,9 @@ LIMITS = {
     "login_ip": (int(config.env("RATE_LOGIN_PER_IP_HOUR", "20")), 3600),
     "login_email": (int(config.env("RATE_LOGIN_PER_EMAIL_HOUR", "5")), 3600),
     "analyse_ip": (int(config.env("RATE_ANALYSE_PER_IP_HOUR", "10")), 3600),
+    "paste_fix_ip": (int(config.env("RATE_PASTE_FIX_PER_IP_HOUR", "30")), 3600),
+    "shopify_connect": (10, 3600),
+    "fix_request": (5, 3600),
     "action_user": (int(config.env("RATE_ACTIONS_PER_USER_MINUTE", "30")), 60),
     "seo_audit_ip": (int(config.env("RATE_SEO_AUDIT_PER_IP_HOUR", "60")), 3600),
     "seo_html_ip": (int(config.env("RATE_SEO_HTML_PER_IP_HOUR", "600")), 3600),
