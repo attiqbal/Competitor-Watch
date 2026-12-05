@@ -2,7 +2,7 @@ fastapi==0.165.1
 uvicorn[standard]==0.55.0
 jinja2==3.1.6
 httpx==0.29.0
-cryptography==51.0.1  # Web Bot Auth request signing (app/fetch.py), only used when WEB_BOT_AUTH_KEY is set
+cryptography==51.0.1  # Web Bot Auth request signing (app/fetch.py) and encrypting stored Shopify access tokens (app/fixes/secrets.py)
 beautifulsoup4==4.15.0
 apscheduler==3.11.3
 itsdangerous==2.2.0
@@ -10,4 +10,3 @@ anthropic==2.17.0
 python-multipart==0.0.34
 sentry-sdk==3.0.2
 opentelemetry-api==1.45.3  # 1.46.0 breaks fastapi 0.165.1 telemetry (500 on every page); pulled in by fastapi and anthropic
-cryptography==50.0.1  # encrypts stored Shopify access tokens (app/fixes/secrets.py)
