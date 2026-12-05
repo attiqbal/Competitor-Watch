@@ -1,8 +1,10 @@
 """Structured-data validation: the required and recommended properties Google lists for each rich result.
 
 Sources (checked Dec 2026): Google Search Central structured-data docs for Product, Offer/merchant listing,
-Review snippet, Breadcrumb, FAQ, Article, Organization, LocalBusiness, Event, Course, SoftwareApplication,
-VideoObject, Recipe, JobPosting, plus schema.org for @context.
+Review snippet, Breadcrumb, Article, Organization, LocalBusiness, Event, SoftwareApplication, VideoObject,
+Recipe, JobPosting, plus schema.org for @context.
+Retired by Google, so not validated: Course info (June 2025 simplification) and FAQ (no longer shown from 7 May 2026).
+Offer prices are only required where Google shows them: offers inside Product / ProductGroup (merchant listings).
 
 validate(items) returns a list of issues:
     {"type": "Product", "level": "error"|"warning", "property": "offers", "message": "..."}
@@ -22,15 +24,12 @@ RULES: dict[str, tuple[list[str], list[str]]] = {
     "AggregateRating": (["ratingValue", "ratingCount|reviewCount"], []),
     "Review": (["author", "reviewRating|reviewBody"], ["datePublished"]),
     "BreadcrumbList": (["itemListElement"], []),
-    "FAQPage": (["mainEntity"], []),
-    "Question": (["name", "acceptedAnswer|suggestedAnswer"], []),
     "Article": (["headline|name"], ["image", "datePublished", "dateModified", "author"]),
     "BlogPosting": (["headline|name"], ["image", "datePublished", "dateModified", "author"]),
     "NewsArticle": (["headline|name"], ["image", "datePublished", "dateModified", "author"]),
     "Organization": (["name"], ["url", "logo"]),
     "LocalBusiness": (["name", "address"], ["telephone", "openingHoursSpecification|openingHours", "geo", "url", "priceRange"]),
     "Event": (["name", "startDate", "location"], ["endDate", "eventStatus", "image", "offers", "description"]),
-    "Course": (["name", "description"], ["provider", "offers", "hasCourseInstance"]),
     "SoftwareApplication": (["name", "offers", "aggregateRating|review"], ["applicationCategory", "operatingSystem"]),
     "VideoObject": (["name", "thumbnailUrl", "uploadDate"], ["description", "duration", "contentUrl|embedUrl"]),
     "Recipe": (["name", "image"], ["recipeIngredient", "recipeInstructions", "author", "aggregateRating"]),
@@ -42,6 +41,8 @@ LOCAL_SUBTYPES = ("Store", "Restaurant", "Dentist", "Physician", "AutoRepair", "
                   "HomeAndConstructionBusiness", "LegalService", "FinancialService", "SportsActivityLocation",
                   "EducationalOrganization", "ClothingStore", "SportingGoodsStore", "OnlineStore")
 PRICE_OK = ("price", "lowPrice", "highPrice")
+PRICED_PARENTS = {"Product", "ProductGroup"}  # where Google needs an offer's price (merchant listings)
+OFFER_TYPES = {"Offer", "AggregateOffer"}
 
 
 def _types(item: dict) -> list[str]:
@@ -109,21 +110,23 @@ def _check(item: dict, kind: str, out: list[dict], seen: set) -> None:
                 break
 
 
-def _walk(item, depth=0):
-    """Every typed object inside an item (offers, ratings, reviews, questions, breadcrumbs...)."""
+def _walk(item, depth=0, parents=frozenset()):
+    """Every typed object inside an item (offers, ratings, reviews, breadcrumbs...), with its ancestors' types."""
     if depth > 6:
         return
     if isinstance(item, list):
         for x in item:
-            yield from _walk(x, depth + 1)
+            yield from _walk(x, depth + 1, parents)
     elif isinstance(item, dict):
+        mine = parents
         if item.get("@type"):
-            yield item
+            yield item, parents
+            mine = parents | set(_types(item))
         for k, v in item.items():
             if k in ("@graph", "@context"):
                 continue
             if isinstance(v, (dict, list)):
-                yield from _walk(v, depth + 1)
+                yield from _walk(v, depth + 1, mine)
 
 
 def validate(items: list[dict]) -> list[dict]:
@@ -133,11 +136,13 @@ def validate(items: list[dict]) -> list[dict]:
     for top in items:
         if not isinstance(top, dict):
             continue
-        for item in _walk(top):
+        for item, parents in _walk(top):
             if id(item) in done:
                 continue
             done.add(id(item))
             for kind in _types(item):
+                if kind in OFFER_TYPES and not (parents & PRICED_PARENTS or item.get("itemOffered")):
+                    continue  # e.g. an Offer on an Organization or Course: Google shows no price for it
                 if kind in RULES:
                     _check(item, kind, out, seen)
                 elif kind in LOCAL_SUBTYPES and kind != "OnlineStore":

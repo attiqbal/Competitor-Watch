@@ -158,8 +158,26 @@ def run_local_lighthouse(url: str, strategy: str = "mobile", timeout: float = 15
     cmd = lighthouse_cmd()
     if not cmd:
         return None
+    runs_wanted = max(1, int(config.env("LIGHTHOUSE_RUNS", "3")))
     with _LOCAL_LOCK:
-        return _run_local(cmd, url, strategy, timeout)
+        runs = [r for r in (_run_local(cmd, url, strategy, timeout) for _ in range(runs_wanted)) if r]
+    return median_run(runs)
+
+
+def median_run(runs: list[dict]) -> dict | None:
+    """Lab scores swing from run to run (CPU, network). Like Lighthouse's own advice and PageSpeed's lab data,
+    report the run with the median performance score, and keep every run's score so the spread is visible."""
+    if not runs:
+        return None
+    perf = lambda r: (r.get("lighthouse") or {}).get("performance")  # noqa: E731
+    scored = sorted((r for r in runs if perf(r) is not None), key=perf)
+    pick = scored[(len(scored) - 1) // 2] if scored else runs[0]
+    if pick.get("lighthouse") is not None:
+        pick["lighthouse"]["runs"] = len(runs)
+        pick["lighthouse"]["performance_runs"] = [perf(r) for r in runs]
+        if len(runs) > 1:
+            pick["lighthouse"]["source_label"] = f"Lighthouse (lab test on this machine, mobile, median of {len(runs)} runs)"
+    return pick
 
 
 def _run_local(cmd: list[str], url: str, strategy: str, timeout: float) -> dict | None:

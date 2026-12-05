@@ -628,8 +628,10 @@
   rule("ECO-04", (f) => {
     if (!f.products.length) return [];
     const p = f.products[0];
-    const missing = ["image", "brand"].filter((k) => !p[k]);
-    if (!["sku", "gtin", "gtin13", "gtin12", "gtin8", "gtin14", "mpn", "productGroupID"].some((k) => p[k])) missing.push("sku/gtin/mpn");
+    const variants = [].concat(p.hasVariant || []).filter((v) => v && typeof v === "object");
+    const has = (k) => !!p[k] || variants.some((v) => v[k]);
+    const missing = ["image", "brand"].filter((k) => !has(k));
+    if (!["sku", "gtin", "gtin13", "gtin12", "gtin8", "gtin14", "mpn", "productGroupID"].some(has)) missing.push("sku/gtin/mpn");
     if (missing.length)
       return F("ECO-04", WARNING, "Product data is missing details", `Missing: ${missing.join(", ")}.`,
         "Add brand, image and an identifier (GTIN barcode if you have one).",
@@ -750,6 +752,10 @@
   rule("SOC-02", (f) => {
     const w = parseInt(f.og["og:image:width"] || 0, 10), h = parseInt(f.og["og:image:height"] || 0, 10);
     if (!Number.isFinite(w) || !Number.isFinite(h)) return [];
+    if (w && h && w / h < 1.5)
+      return F("SOC-02", TIP, `Social image is ${h > w ? "portrait" : "nearly square"} (${w}×${h})`,
+        "Facebook, LinkedIn and X show link previews as a wide 1.91:1 box, so this image will be cropped.",
+        "Use a landscape image of 1200×630.", "Online Store > Preferences > Social sharing image.");
     if (w && h && (w < 1200 || h < 630))
       return F("SOC-02", TIP, `Social image is small (${w}×${h})`, "Shared links look best with an image of at least 1200×630.",
         "Use a larger image.", "Online Store > Preferences > Social sharing image.");
@@ -938,15 +944,12 @@
     AggregateRating: [["ratingValue", "ratingCount|reviewCount"], []],
     Review: [["author", "reviewRating|reviewBody"], ["datePublished"]],
     BreadcrumbList: [["itemListElement"], []],
-    FAQPage: [["mainEntity"], []],
-    Question: [["name", "acceptedAnswer|suggestedAnswer"], []],
     Article: [["headline|name"], ["image", "datePublished", "dateModified", "author"]],
     BlogPosting: [["headline|name"], ["image", "datePublished", "dateModified", "author"]],
     NewsArticle: [["headline|name"], ["image", "datePublished", "dateModified", "author"]],
     Organization: [["name"], ["url", "logo"]],
     LocalBusiness: [["name", "address"], ["telephone", "openingHoursSpecification|openingHours", "geo", "url", "priceRange"]],
     Event: [["name", "startDate", "location"], ["endDate", "eventStatus", "image", "offers", "description"]],
-    Course: [["name", "description"], ["provider", "offers", "hasCourseInstance"]],
     SoftwareApplication: [["name", "offers", "aggregateRating|review"], ["applicationCategory", "operatingSystem"]],
     VideoObject: [["name", "thumbnailUrl", "uploadDate"], ["description", "duration", "contentUrl|embedUrl"]],
     Recipe: [["name", "image"], ["recipeIngredient", "recipeInstructions", "author", "aggregateRating"]],
@@ -997,22 +1000,28 @@
       }
     }
   }
-  function walkItems(v, depth, out) {
+  const PRICED_PARENTS = new Set(["Product", "ProductGroup"]);
+  const OFFER_TYPES = new Set(["Offer", "AggregateOffer"]);
+  function walkItems(v, depth, out, parents) {
+    parents = parents || new Set();
     if (depth > 6 || v == null) return out;
-    if (Array.isArray(v)) { v.forEach((x) => walkItems(x, depth + 1, out)); return out; }
+    if (Array.isArray(v)) { v.forEach((x) => walkItems(x, depth + 1, out, parents)); return out; }
     if (typeof v === "object") {
-      if (v["@type"]) out.push(v);
-      for (const k of Object.keys(v)) if (k !== "@graph" && k !== "@context" && v[k] && typeof v[k] === "object") walkItems(v[k], depth + 1, out);
+      let mine = parents;
+      if (v["@type"]) { out.push([v, parents]); mine = new Set([...parents, ...typesOfItem(v)]); }
+      for (const k of Object.keys(v)) if (k !== "@graph" && k !== "@context" && v[k] && typeof v[k] === "object") walkItems(v[k], depth + 1, out, mine);
     }
     return out;
   }
+  // Course info and FAQ results are retired by Google, so they aren't validated; offers need a price only inside Product/ProductGroup.
   function validateSchema(items) {
     const out = [], seen = new Set(), done = new Set();
     for (const top of items || []) {
-      for (const it of walkItems(top, 0, [])) {
+      for (const [it, parents] of walkItems(top, 0, [])) {
         if (done.has(it)) continue;
         done.add(it);
         for (const k of typesOfItem(it)) {
+          if (OFFER_TYPES.has(k) && ![...parents].some((p) => PRICED_PARENTS.has(p)) && !it.itemOffered) continue;
           if (SCHEMA_RULES[k]) checkSchema(it, k, out, seen);
           else if (LOCAL_SUBTYPES.has(k)) checkSchema(it, "LocalBusiness", out, seen);
         }
@@ -1149,7 +1158,7 @@
   rule("SCH-01", (f) => {
     const errs = f.schema_issues.filter((x) => x.level === "error");
     return ok200(f) && errs.length ? F("SCH-01", WARNING, `${errs.length} structured-data error${plural(errs.length, "s")}`,
-      "Google can't show rich results (stars, prices, FAQs, breadcrumbs) for items with errors: " + errs.slice(0, 4).map((x) => x.message).join("; "),
+      "Google can't show rich results (review stars, prices, breadcrumbs) for items with errors: " + errs.slice(0, 4).map((x) => x.message).join("; "),
       "Fix the listed properties, then re-test the page in Google's Rich Results Test.",
       "Theme or app JSON-LD is usually in snippets/ or the app's settings; product fields come from the product editor.") : [];
   });
@@ -1161,9 +1170,10 @@
   });
   rule("SCH-03", (f) => {
     const local = f.json_ld_types.some((t) => t === "LocalBusiness" || /(Store|Business|Service|Restaurant)$/.test(t));
-    return ok200(f) && f.page_type === "home" && f.site_kind === "site" && f.has_address && !local ? F("SCH-03", TIP, "Address shown but no LocalBusiness data",
-      "You show a postal address. LocalBusiness structured data helps Google connect the site to your Maps listing.",
-      "Add LocalBusiness JSON-LD with name, address, telephone and opening hours.") : [];
+    const inData = f.json_ld_items.some((it) => it && typeof it === "object" && it.address);
+    return ok200(f) && f.page_type === "home" && f.site_kind === "site" && f.has_address && !local && !inData ? F("SCH-03", TIP, "Address shown but not in your structured data",
+      "You show a postal address on the page, but no Organization or LocalBusiness data carries it.",
+      "If customers visit you there, add LocalBusiness JSON-LD (name, address, telephone, opening hours). If you work online, add the address to your Organization data instead.") : [];
   });
   rule("ACC-01", (f) => ok200(f) && f.inputs_without_label ? F("ACC-01", WARNING, `${f.inputs_without_label} form field${plural(f.inputs_without_label, "s")} without a label`,
     "Screen-reader users can't tell what to type, and it fails WCAG 1.3.1 / 4.1.2.", "Give each field a <label for=...> or an aria-label.") : []);

@@ -360,7 +360,7 @@ def schema_errors(f: PageFacts):
     errs = [x for x in f.schema_issues if x["level"] == "error"]
     if _ok(f) and errs:
         return F("SCH-01", WARNING, f"{len(errs)} structured-data error{'s' if len(errs) > 1 else ''}",
-                 "Google can't show rich results (stars, prices, FAQs, breadcrumbs) for items with errors: " +
+                 "Google can't show rich results (review stars, prices, breadcrumbs) for items with errors: " +
                  "; ".join(x["message"] for x in errs[:4]),
                  "Fix the listed properties, then re-test the page in Google's Rich Results Test.",
                  "Theme or app JSON-LD is usually in snippets/ or the app's settings; product fields come from the product editor.")
@@ -379,10 +379,14 @@ def schema_recommended(f: PageFacts):
 @rule("SCH-03")
 def local_business(f: PageFacts):
     local = any(t in ("LocalBusiness",) or t.endswith(("Store", "Business", "Service", "Restaurant")) for t in f.json_ld_types)
-    if _ok(f) and f.page_type == "home" and f.site_kind == "site" and f.has_address and not local:
-        return F("SCH-03", TIP, "Address shown but no LocalBusiness data",
-                 "You show a postal address. LocalBusiness structured data helps Google connect the site to your Maps listing.",
-                 "Add LocalBusiness JSON-LD with name, address, telephone and opening hours.")
+    # An address already given in Organization data is enough for an online business; LocalBusiness only matters
+    # for a place customers visit, so only suggest it when the address appears nowhere in structured data.
+    in_data = any(isinstance(it, dict) and it.get("address") for it in f.json_ld_items)
+    if _ok(f) and f.page_type == "home" and f.site_kind == "site" and f.has_address and not local and not in_data:
+        return F("SCH-03", TIP, "Address shown but not in your structured data",
+                 "You show a postal address on the page, but no Organization or LocalBusiness data carries it.",
+                 "If customers visit you there, add LocalBusiness JSON-LD (name, address, telephone, opening hours). "
+                 "If you work online, add the address to your Organization data instead.")
     return []
 
 

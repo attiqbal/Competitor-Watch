@@ -249,6 +249,8 @@ def _indexable(n: Node) -> bool:
 def _topic(n: Node, brand: str) -> tuple[str, ...]:
     """What a page is about once modifiers are removed: 'ielts-mock-test-december-2026' -> ('ielts',)."""
     slug = urlparse(n.final_url or n.url).path.rstrip("/").rsplit("/", 1)[-1].lower()
+    if re.fullmatch(r"(page-?|part-?|test-?|set-?|no-?)?\d+", slug):
+        return ()  # /reading/1, /reading/2 ... are separate items in a numbered series, not rival pages
     words = [w for w in re.split(r"[-_\s]+", slug) if w and not w.isdigit()]
     if not words and n.facts and n.facts.title:
         words = re.findall(r"[a-z0-9]+", n.facts.title.lower().replace(brand, ""))
@@ -433,6 +435,18 @@ CRITICAL, WARNING, TIP = rules.CRITICAL, rules.WARNING, rules.TIP
 
 # ---------------- page resources and outbound links ----------------
 
+def _size_by_range(site, url: str) -> str | None:
+    try:
+        r = site._raw("GET", url, follow_redirects=True, headers={"Range": "bytes=0-0"})
+    except httpx.HTTPError:
+        return None
+    total = (r.headers.get("content-range") or "").rsplit("/", 1)[-1]
+    if r.status_code == 206 and total.isdigit():
+        return total
+    length = r.headers.get("content-length")
+    return length if r.status_code == 200 and length and length.isdigit() else None
+
+
 def check_resources(site, pages: list[PageFacts], budget: int = 80, external_budget: int = 40) -> dict:
     """HEAD the images, scripts and stylesheets the pages use (most-used first), plus a sample of outbound links.
     Records broken files, large images (by Content-Length), files with no cache lifetime, and dead outbound links.
@@ -463,7 +477,11 @@ def check_resources(site, pages: list[PageFacts], budget: int = 80, external_bud
             out["broken"].append({"url": url, "kind": kind, "status": r.status_code, "pages": len(on_pages), "example": sorted(on_pages)[0]})
             continue
         size = r.headers.get("content-length")
-        if kind == "image" and size and size.isdigit() and int(size) > 300_000 and r.status_code == 200:
+        if kind == "image" and r.status_code in (200, 206) and not (size and size.isdigit() and int(size) > 1):
+            size = _size_by_range(site, url)  # CDNs often answer HEAD without a length; a 1-byte range gives the total
+            if size is None:
+                out["image_size_unknown"] = out.get("image_size_unknown", 0) + 1
+        if kind == "image" and size and str(size).isdigit() and int(size) > 300_000:
             out["large_images"].append({"url": url, "kb": int(size) // 1024, "pages": len(on_pages)})
         cc = (r.headers.get("cache-control") or "").lower()
         if kind != "image" and r.status_code == 200 and urlparse(url).netloc.lower() == host and (

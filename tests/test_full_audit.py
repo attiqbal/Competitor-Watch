@@ -209,7 +209,7 @@ def test_schema_validation():
     msgs = {(i["type"], i["property"], i["level"]) for i in issues}
     assert ("Offer", "priceCurrency or priceSpecification", "error") in msgs
     assert ("Offer", "price", "error") in msgs  # "£5" isn't a number
-    assert ("FAQPage", "mainEntity", "error") in msgs and ("Course", "description", "error") in msgs
+    assert not any(t in ("FAQPage", "Course") for t, _p, _l in msgs)  # results Google has retired
     assert ("Product", "image", "warning") in msgs
 
 
@@ -378,3 +378,51 @@ def test_thin_crawl_gets_a_provisional_grade(fake):
     assert out["grade"] == "Provisional" and "Based on 2 of" in out["score_basis"]
     full = run(fake)
     assert full["grade"] != "Provisional" and full["score_basis"] is None
+
+
+def test_local_lighthouse_reports_the_median_run():
+    runs = [{"lighthouse": {"performance": p, "source_label": "x"}} for p in (45, 75, 70)]
+    pick = vitals.median_run(runs)
+    assert pick["lighthouse"]["performance"] == 70 and pick["lighthouse"]["performance_runs"] == [45, 75, 70]
+    assert "median of 3" in pick["lighthouse"]["source_label"] and vitals.median_run([]) is None
+
+
+def test_offers_only_need_prices_where_google_shows_them():
+    course = {"@type": "Course", "name": "IELTS mock", "description": "d",
+              "offers": {"@type": "Offer", "category": "Partially Free", "url": "https://x.com/pricing"}}
+    assert schema.validate([course]) == []  # Course info is retired and its offer has no price result
+    product = {"@type": "Product", "name": "Bat", "offers": {"@type": "Offer", "url": "https://x.com/bat"}}
+    assert {x["property"] for x in schema.validate([product]) if x["level"] == "error"} >= {"price or priceSpecification"}
+    faq = {"@type": "FAQPage", "mainEntity": []}
+    assert schema.validate([faq]) == []  # FAQ results stopped showing on 7 May 2026
+
+
+def test_numbered_series_pages_do_not_compete():
+    def topic(path):
+        return crawl._topic(crawl.Node("https://x.com" + path, final_url="https://x.com" + path), "")
+    assert topic("/ielts-practice-test/listening/1") == () and topic("/ielts-practice-test/reading/4") == ()
+
+
+def test_product_group_variants_supply_image_and_portrait_social_image():
+    from app.seo import rules
+    from app.seo.facts import extract
+    ld = ('<script type="application/ld+json">{"@type":"ProductGroup","name":"Shirt","brand":{"@type":"Brand","name":"B"},'
+          '"productGroupID":"1","hasVariant":[{"@type":"Product","image":"https://x.com/a.jpg","sku":"s1",'
+          '"offers":{"@type":"Offer","price":"10","priceCurrency":"GBP"}}]}</script>'
+          '<meta property="og:image:width" content="1165"><meta property="og:image:height" content="2051">')
+    f = extract("https://x.com/products/shirt", "https://x.com/products/shirt", 200, page("Shirt", "<p>x</p>", extra_head=ld), {})
+    f.site_kind, f.page_type = "shop", "product"
+    eco = rules.product_fields(f)
+    assert eco == [] or "image" not in eco[0].detail
+    soc = rules.og_size(f)[0]
+    assert "portrait" in soc.title and "cropped" in soc.detail
+
+
+def test_local_business_not_suggested_when_organization_has_the_address():
+    from app.seo import checks
+    from app.seo.facts import extract
+    ld = ('<script type="application/ld+json">{"@type":"Organization","name":"M","url":"https://x.com",'
+          '"address":{"@type":"PostalAddress","streetAddress":"1 High St"}}</script>')
+    f = extract("https://x.com/", "https://x.com/", 200, page("Home", "<address>1 High St</address>", extra_head=ld), {})
+    f.site_kind, f.page_type = "site", "home"
+    assert checks.local_business(f) == []

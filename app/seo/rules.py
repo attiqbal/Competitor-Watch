@@ -608,8 +608,10 @@ def product_fields(f: PageFacts):
     if not f.products or f.site_kind == "site":
         return []
     p = f.products[0]
-    missing = [k for k in ("image", "brand") if not p.get(k)]
-    if not any(p.get(k) for k in ("sku", "gtin", "gtin13", "gtin12", "gtin8", "gtin14", "mpn", "productGroupID")):
+    variants = [v for v in (p.get("hasVariant") if isinstance(p.get("hasVariant"), list) else [p.get("hasVariant")]) if isinstance(v, dict)]
+    # a ProductGroup may carry image, brand and identifiers on its variants; Google reads them there
+    missing = [k for k in ("image", "brand") if not p.get(k) and not any(v.get(k) for v in variants)]
+    if not any(p.get(k) or any(v.get(k) for v in variants) for k in ("sku", "gtin", "gtin13", "gtin12", "gtin8", "gtin14", "mpn", "productGroupID")):
         missing.append("sku/gtin/mpn")
     if missing:
         return F("ECO-04", WARNING, "Product data is missing details", f"Missing: {', '.join(missing)}.",
@@ -750,6 +752,10 @@ def og_size(f: PageFacts):
         w, h = int(f.og.get("og:image:width", 0)), int(f.og.get("og:image:height", 0))
     except ValueError:
         return []
+    if w and h and w / h < 1.5:
+        return F("SOC-02", TIP, f"Social image is {'portrait' if h > w else 'nearly square'} ({w}×{h})",
+                 "Facebook, LinkedIn and X show link previews as a wide 1.91:1 box, so this image will be cropped.",
+                 "Use a landscape image of 1200×630.", "Online Store > Preferences > Social sharing image.")
     if w and h and (w < 1200 or h < 630):
         return F("SOC-02", TIP, f"Social image is small ({w}×{h})", "Shared links look best with an image of at least 1200×630.",
                  "Use a larger image.", "Online Store > Preferences > Social sharing image.")
