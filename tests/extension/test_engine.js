@@ -58,6 +58,14 @@ const a = rules.audit(clean);
 expect(a.counts.critical === 0 && a.counts.warning === 0, `clean product page has no critical/important issues (${a.findings.map((x) => x.rule).join(",")})`);
 expect(a.score >= 95, "clean page scores 95+");
 
+// ECO-07 reads the buy area only: "(sold out)" on another product's size in a widget doesn't count.
+const fbt = JSON.parse(JSON.stringify(clean));
+fbt.pf.main_text += " Frequently bought together UK 6.5 (sold out)";
+fbt.pf.buy_text = clean.pf.main_text;
+expect(!rules.audit(fbt).findings.some((x) => x.rule === "ECO-07"), "ECO-07 ignores sold-out text outside the buy area");
+fbt.pf.buy_text = "Sold out " + clean.pf.main_text;
+expect(rules.audit(fbt).findings.some((x) => x.rule === "ECO-07"), "ECO-07 still fires when the buy area says sold out");
+
 // Parity with the web app's rule catalogue.
 const catalogue = path.join(__dirname, "../../app/seo/rules.json");
 if (fs.existsSync(catalogue)) {
