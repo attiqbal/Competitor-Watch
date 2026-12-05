@@ -355,6 +355,19 @@
     }
     mainText = clean(mainText);
     const low = mainText.toLowerCase();
+    // Buy-area text for ECO-07: no dropdown options (one size sold out) and no widgets showing other
+    // products (frequently bought together, related, upsells, bundles, recently viewed).
+    let buyText = "";
+    if (mainEl) {
+      const c = mainEl.cloneNode(true);
+      c.querySelectorAll("script,style,noscript,template,svg,select,option,datalist,product-recommendations,complementary-products,recently-viewed-products").forEach((n) => n.remove());
+      const OTHER = /(^|[-_ ])(fbt|frequently[-_ ]?bought|bought[-_ ]?together|related|recommend\w*|upsells?|up-sells?|cross[-_ ]?sells?|bundles?|you[-_ ]?may[-_ ]?also|also[-_ ]?like|recently[-_ ]?viewed|complementary)([-_ ]|$)/i;
+      c.querySelectorAll("[class],[id]").forEach((n) => {
+        const label = (n.getAttribute("class") || "") + " " + (n.getAttribute("id") || "");
+        if (OTHER.test(label)) n.remove();
+      });
+      buyText = clean(c.textContent || "");
+    }
 
     return {
       page_type: pageTypeOf(url, sd, Object.fromEntries([...doc.querySelectorAll('meta[property^="og:" i]')].map((m) => [m.getAttribute("property").toLowerCase(), m.getAttribute("content") || ""]))),
@@ -372,6 +385,7 @@
       visible_prices: visible.slice(0, 50),
       compare_at_prices: compareAt.slice(0, 50),
       main_text: mainText.slice(0, 20000),
+      buy_text: buyText.slice(0, 20000),
       word_count: mainText ? mainText.split(" ").length : 0,
       reviews_visible: /\b\d+(\.\d)?\s*(out of 5|stars?)\b|\b\d+\s+reviews?\b/.test(low),
       has_faq_text: low.includes("frequently asked") || /\bfaqs?\b/.test(low),

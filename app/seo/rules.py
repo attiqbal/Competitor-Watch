@@ -644,7 +644,9 @@ def merchant_fields(f: PageFacts):
 def oos(f: PageFacts):
     if f.page_type != "product" or not f.products:
         return []
-    text = f.main_text.lower()
+    # Only the product's own buy area: "(sold out)" on one size in a dropdown, or on another product in a
+    # "frequently bought together" widget, doesn't mean this product is sold out.
+    text = (f.buy_text or f.main_text).lower()
     looks_oos = "sold out" in text[:3000] or "out of stock" in text[:3000]
     avail = " ".join(str(o.get("availability") or "") for o in _offers(f.products[0]))
     if looks_oos and "InStock" in avail and "OutOfStock" not in avail:

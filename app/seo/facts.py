@@ -51,6 +51,7 @@ class PageFacts:
     h1s: list[str] = field(default_factory=list)
     word_count: int = 0
     main_text: str = ""
+    buy_text: str = ""                   # main text without dropdown options and recommendation/bundle widgets (ECO-07)
     paragraph_words: int = 0             # words inside <p> tags in the main content (intro/description copy)
     script_count: int = 0
     blocking_head_resources: int = 0
@@ -182,6 +183,28 @@ def _iter_json_ld(soup: BeautifulSoup):
                 yield item
                 if "@graph" in item:
                     stack.append(item["@graph"])
+
+
+# Widgets that show *other* products (frequently bought together, related, upsells, bundles, recently viewed).
+# Their stock labels aren't about the product on the page.
+OTHER_PRODUCTS_RE = re.compile(
+    r"(^|[-_ ])(fbt|frequently[-_ ]?bought|bought[-_ ]?together|related|recommend\w*|upsells?|up-sells?|cross[-_ ]?sells?|"
+    r"bundles?|you[-_ ]?may[-_ ]?also|also[-_ ]?like|recently[-_ ]?viewed|complementary)([-_ ]|$)", re.I)
+OTHER_PRODUCTS_TAGS = ("product-recommendations", "complementary-products", "recently-viewed-products")
+
+
+def buy_area_text(main) -> str:
+    """Text of the main content without <select> options (variant sizes) and other-product widgets."""
+    clone = BeautifulSoup(str(main), "html.parser")
+    for el in clone.find_all(["select", "option", "datalist"] + list(OTHER_PRODUCTS_TAGS)):
+        el.decompose()
+    for el in clone.find_all(True):
+        if el.decomposed or not getattr(el, "attrs", None):
+            continue
+        label = " ".join(el.get("class") or []) + " " + (el.get("id") or "")
+        if OTHER_PRODUCTS_RE.search(label):
+            el.decompose()
+    return " ".join(clone.get_text(" ", strip=True).split())
 
 
 _HIDDEN_CLASS = re.compile(r"(^|[-_ ])(modal|drawer|popup|cookie|mega-?menu|dropdown)([-_ ]|$)", re.I)
@@ -346,6 +369,8 @@ def extract(url: str, final_url: str, status: int, html: str, headers: dict | No
     main = soup.find("main") or soup.find(attrs={"role": "main"}) or soup.body or soup
     f.main_text = " ".join(main.get_text(" ", strip=True).split())
     f.word_count = len(f.main_text.split())
+    if f.page_type == "product":
+        f.buy_text = buy_area_text(main)
     f.paragraph_words = sum(len(p.get_text(" ", strip=True).split()) for p in main.find_all("p"))
     low = f.main_text.lower()
     if not f.has_faq and ("frequently asked" in low or re.search(r"\bfaqs?\b", low)):

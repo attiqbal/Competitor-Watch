@@ -264,3 +264,15 @@ def test_hidden_cookie_banner_h1_ignored():
     html = GOOD_PRODUCT.replace("<main>", '<div class="cookie-banner"><h1>Our Cookie Policy</h1></div><main>')
     f = F.extract(URL, URL, 200, html, {})
     assert f.h1s == ["Lavender Soy Candle"]
+
+
+def test_eco07_ignores_sold_out_in_other_product_widgets():
+    """teamsupply.uk: a 'frequently bought together' <select> listed another product's sizes as '(sold out)'."""
+    fbt = ('<section class="tsp__fbt"><h2>Frequently bought together</h2><select>'
+           '<option data-av="true">UK 6</option><option data-av="false">UK 6.5 (sold out)</option></select></section>')
+    variant = '<select name="size"><option>Small</option><option disabled>Large (sold out)</option></select>'
+    related = '<div class="product-recommendations"><p>Rose candle - Sold out</p></div>'
+    for extra in (fbt, variant, related):
+        f = html_case("product", "<p>4.8 out of 5", extra + "<p>4.8 out of 5")()
+        assert "ECO-07" not in {x.rule for x in rules.run_rules(f)}, extra
+    assert "ECO-07" in {x.rule for x in rules.run_rules(CASES["ECO-07"]())}

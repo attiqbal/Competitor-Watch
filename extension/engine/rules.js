@@ -100,6 +100,7 @@
       h1s: (d.headings || []).filter((h) => h.level === 1 && h.text).map((h) => h.text),
       word_count: pf.word_count || 0,
       main_text: pf.main_text || "",
+      buy_text: pf.buy_text || "",
       script_count: pf.script_count || 0,
       blocking_head_resources: pf.blocking_head_resources || 0,
       mixed_content: pf.mixed_content || [],
@@ -626,7 +627,8 @@
 
   rule("ECO-07", (f) => {
     if (f.page_type !== "product" || !f.products.length) return [];
-    const text = f.main_text.toLowerCase().slice(0, 3000);
+    // Only the product's own buy area: a sold-out size in a dropdown or another product's widget doesn't count.
+    const text = (f.buy_text || f.main_text).toLowerCase().slice(0, 3000);
     const looksOos = text.includes("sold out") || text.includes("out of stock");
     const avail = offers(f.products[0]).map((o) => String(o.availability || "")).join(" ");
     if (looksOos && avail.includes("InStock") && !avail.includes("OutOfStock"))
