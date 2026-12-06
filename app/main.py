@@ -19,6 +19,7 @@ from app import account, admin, ai_answers, billing, config, crawl_access, crawl
 from app.intel import ai_watch
 from app.seo import api as seo_api
 from app.fixes import routes as fixes_routes
+from app.measure import routes as measure_routes
 from app.web import current_user, flash, message, render, require_user, templates
 
 observability.setup()
@@ -62,6 +63,7 @@ app.include_router(admin.router)
 app.include_router(seo_api.router)
 app.include_router(ai_answers.router)
 app.include_router(fixes_routes.router)
+app.include_router(measure_routes.router)
 
 
 # ---------- the main flow ----------

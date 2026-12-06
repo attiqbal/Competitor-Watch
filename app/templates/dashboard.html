@@ -84,6 +84,7 @@
           {% for s in ai_answers.share %}
           <div class="share-row {{ 'you' if s.is_you }}"><span>{{ s.domain }}{% if s.is_you %} <span class="badge you">You</span>{% endif %}</span><div class="bar"><i style="width:{{ s.bar }}%"></i></div><span class="r num">{{ s.share_pct }}%{% if s.change %} <small class="{{ 'good' if s.change > 0 else 'bad' }}">{{ "%+d"|format(s.change) }}</small>{% endif %}</span></div>
           {% endfor %}
+          <p class="small" style="margin:10px 0 0"><a href="/results/ai#citations">Citation rate by engine, AI visits and sales {{ icon("arrow-right", 12) }}</a></p>
           {% if ai_answers.trend|length > 1 %}<p class="muted small" style="margin:10px 0 0">Your share by week: {% for t in ai_answers.trend %}{{ t.share_pct }}%{{ " → " if not loop.last }}{% endfor %}</p>{% endif %}
           {% if ai_answers.won %}<p class="small" style="margin:8px 0 0">New: recommended for {% for q in ai_answers.won %}"{{ q }}"{{ "; " if not loop.last }}{% endfor %}.</p>{% endif %}
           {% if ai_answers.lost %}<p class="small" style="margin:8px 0 0">Lost: no longer recommended for {% for q in ai_answers.lost %}"{{ q }}"{{ "; " if not loop.last }}{% endfor %}.</p>{% endif %}

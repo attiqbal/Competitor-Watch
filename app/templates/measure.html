@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}AI search results – {{ app_name }}{% endblock %}
+{% block content %}
+{% macro delta(v, unit="%") -%}
+  {%- if v is not none -%}<small class="{{ 'good' if v > 0 else ('bad' if v < 0 else 'muted') }}">{{ "%+d"|format(v) }}{{ unit }}</small>{%- endif -%}
+{%- endmacro %}
+{% macro bars(points, key, label_key="date", suffix="") -%}
+  {% set top = [points|map(attribute=key)|max, 1]|max %}
+  <div class="mini-bars" role="img" aria-label="{{ key }} by week">
+    {% for p in points %}<div class="mb" title="{{ p[label_key] }}: {{ p[key] }}{{ suffix }}"><i style="height:{{ (100 * p[key] / top)|round|int }}%"></i><span>{{ p[label_key][5:] }}</span></div>{% endfor %}
+  </div>
+{%- endmacro %}
+<style>
+  .mini-bars{display:flex;gap:6px;align-items:flex-end;height:90px;margin:10px 0 4px}
+  .mini-bars .mb{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;min-width:18px;max-width:46px}
+  .mini-bars i{display:block;background:var(--accent,#4f46e5);border-radius:4px 4px 0 0;min-height:2px}
+  .mini-bars span{font-size:10px;color:var(--muted,#6b7280);text-align:center;margin-top:3px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:8px 0 12px}
+  .kpi{border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:10px 12px}
+  .kpi b{display:block;font-size:22px}
+  .kpi span{font-size:12px;color:var(--muted,#6b7280)}
+</style>
+<div class="wrap page">
+  <div class="app-head"><div><h1>AI search results</h1>
+    <p>Not just "is the site ready for AI search" but "is it working": visits and sales from AI assistants, how often AI answers cite you, and what Google and Bing report.{% if m.domain %} For <b>{{ m.domain }}</b>.{% endif %}</p></div>
+    <form class="right" method="post" action="/results/ai/refresh" data-loading><button class="btn btn-sm btn-ghost" type="submit">{{ icon("refresh", 14) }} Refresh numbers</button></form>
+  </div>
+
+  {# ---------- AI-referred visits and sales ---------- #}
+  <section class="card" id="visits">
+    <div class="card-head"><div><h2>{{ icon("users", 20) }} Visits and sales from AI assistants</h2>
+      <p>ChatGPT, Perplexity, Gemini, Copilot, Claude and others, from your Shopify store's own analytics. Last {{ (m.shopify.latest or {}).period_days or 28 }} days against the {{ (m.shopify.latest or {}).period_days or 28 }} before.</p></div></div>
+    {% if not m.shopify.connected %}
+      <div class="alert info">{{ icon("info", 18) }}<div>Connect your Shopify store on the <a href="/fixes#connect">Fixes page</a> and we'll read this from Shopify each week. Not on Shopify? In Google Analytics, look at Reports > Acquisition > Traffic acquisition and filter "Session source" for chatgpt.com, perplexity.ai, gemini.google.com and copilot.microsoft.com.</div></div>
+    {% else %}
+      {% if m.shopify.missing_scopes %}
+      <div class="alert warn">{{ icon("alert", 18) }}<div>Your store was connected before we could read {{ "visits" if "read_reports" in m.shopify.missing_scopes }}{{ " and " if m.shopify.missing_scopes|length > 1 }}{{ "orders" if "read_orders" in m.shopify.missing_scopes }}. <a href="/shopify/install?shop={{ m.shopify.shop }}">Connect again</a> and approve the extra read-only access.</div></div>
+      {% endif %}
+      {% set s = m.shopify.latest %}
+      {% if s and s.error %}<div class="alert warn">{{ icon("alert", 18) }}<div>{{ s.error }}</div></div>
+      {% elif s %}
+        {% for e in s.errors or [] %}<div class="alert warn">{{ icon("alert", 18) }}<div>{{ e }}</div></div>{% endfor %}
+        <div class="kpis">
+          {% if s.has_sessions %}
+          <div class="kpi"><span>AI visits</span><b>{{ s.sessions.ai }}</b><span>{{ s.sessions.ai_share_pct }}% of {{ s.sessions.total }} visits · before: {{ s.sessions.prev_ai }}</span></div>
+          <div class="kpi"><span>AI visit conversion</span><b>{{ "–" if s.conversion.ai is none else (s.conversion.ai ~ "%") }}</b><span>Google &amp; other search: {{ "–" if s.conversion.search is none else (s.conversion.search ~ "%") }} · all visits: {{ "–" if s.conversion.all is none else (s.conversion.all ~ "%") }}</span></div>
+          {% endif %}
+          {% if s.orders %}
+          <div class="kpi"><span>Orders after an AI visit</span><b>{{ s.orders.ai }}</b><span>of {{ s.orders.total }} orders · before: {{ s.orders.prev_ai }}</span></div>
+          <div class="kpi"><span>AI-referred sales</span><b>{{ money(s.orders.revenue_ai, s.orders.currency) }}</b><span>average order {{ money(s.orders.aov_ai, s.orders.currency) }} vs {{ money(s.orders.aov_other, s.orders.currency) }} for other orders</span></div>
+          {% endif %}
+        </div>
+        {% if s.sessions.by_source or (s.orders and s.orders.by_source) %}
+        <div class="table-wrap"><table class="cmp">
+          <thead><tr><th>Assistant</th><th class="r">Visits</th><th class="r">Before</th><th class="r">Checkouts</th>{% if s.orders %}<th class="r">Orders</th><th class="r">Sales</th>{% endif %}</tr></thead>
+          <tbody>
+          {% set ord = {} %}{% for o in (s.orders.by_source if s.orders else []) %}{% set _ = ord.update({o.source: o}) %}{% endfor %}
+          {% set names = s.sessions.by_source|map(attribute="source")|list %}
+          {% for r in s.sessions.by_source %}<tr><td>{{ r.source }}</td><td class="r num">{{ r.sessions }}</td><td class="r num">{{ r.prev }}</td><td class="r num">{{ r.checkouts }}</td>{% if s.orders %}<td class="r num">{{ (ord[r.source] or {}).orders or 0 }}</td><td class="r num">{{ money((ord[r.source] or {}).revenue or 0, s.orders.currency) }}</td>{% endif %}</tr>{% endfor %}
+          {% for o in (s.orders.by_source if s.orders else []) if o.source not in names %}<tr><td>{{ o.source }}</td><td class="r num">–</td><td class="r num">–</td><td class="r num">–</td><td class="r num">{{ o.orders }}</td><td class="r num">{{ money(o.revenue, s.orders.currency) }}</td></tr>{% endfor %}
+          </tbody></table></div>
+        {% else %}
+        <p class="small">No visits from AI assistants yet in this period.{% if s.has_sessions %} Shopify recorded {{ s.sessions.total }} visits in total.{% endif %}</p>
+        {% endif %}
+        {% if m.shopify.visits_trend|length > 1 %}<p class="small muted" style="margin:12px 0 0">AI visits at each weekly reading (last {{ s.period_days }} days each time)</p>{{ bars(m.shopify.visits_trend, "ai") }}{% endif %}
+        <p class="muted tiny" style="margin-top:10px">Read {{ s.taken_at[:16]|replace("T", " ") }} UTC from {{ s.shop }}. Bot visits are left out. An order counts when the first or last visit Shopify recorded before it came from an AI assistant{% if s.orders and s.orders.unknown %}; {{ s.orders.unknown }} order{{ 's' if s.orders.unknown != 1 }} had no visit record, so {{ 'their' if s.orders.unknown != 1 else 'its' }} source is unknown{% endif %}. Copilot inside Bing search and Google's AI Overviews send visitors as bing.com / google.com, so they count under search, not here.</p>
+      {% else %}
+        <p class="small">Not read yet. Click "Refresh numbers", or wait for the weekly reading.</p>
+      {% endif %}
+    {% endif %}
+  </section>
+
+  {# ---------- citation trend ---------- #}
+  <section class="card" id="citations">
+    <div class="card-head"><div><h2>{{ icon("trend", 20) }} How often AI answers cite you</h2>
+      <p>From your weekly buyer questions{% if m.citations %} ({{ m.citations.engine_labels.values()|join(", ") }}){% endif %}. "Cited" means the answer links to your site; "named" means it mentions you.</p></div>
+      <a class="right btn btn-sm btn-ghost" href="/dashboard#ai">Edit questions</a></div>
+    {% set c = m.citations %}
+    {% if not c %}
+      <p class="small">No AI-answer checks yet. They run weekly on paid plans, or click "Ask now" on your <a href="/dashboard#ai">dashboard</a>.</p>
+    {% else %}
+      <div class="kpis">
+        <div class="kpi"><span>Cited in</span><b>{{ c.latest.overall.cited_pct }}%</b><span>{{ c.latest.overall.cited }} of {{ c.latest.overall.answers }} answers {{ delta(c.cited_change, " pts") }}</span></div>
+        <div class="kpi"><span>Named in</span><b>{{ c.latest.overall.named_pct }}%</b><span>{{ c.latest.overall.named }} of {{ c.latest.overall.answers }} answers</span></div>
+      </div>
+      <div class="table-wrap"><table class="cmp">
+        <thead><tr><th>Week</th>{% for e in c.engines %}<th class="r">{{ c.engine_labels[e] }}</th>{% endfor %}<th class="r">All</th></tr></thead>
+        <tbody>{% for p in c.points|reverse %}<tr><td>{{ p.date }}</td>
+          {% for e in c.engines %}{% set r = p.by_engine.get(e) %}<td class="r num">{% if r %}{{ r.cited_pct }}% <small class="muted">({{ r.cited }}/{{ r.answers }})</small>{% else %}–{% endif %}</td>{% endfor %}
+          <td class="r num"><b>{{ p.overall.cited_pct }}%</b></td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% if c.points|length > 1 %}<p class="small muted" style="margin:12px 0 0">Cited % across all engines, by week</p>
+        <div class="mini-bars" role="img" aria-label="Cited percent by week">{% for p in c.points %}<div class="mb" title="{{ p.date }}: {{ p.overall.cited_pct }}%"><i style="height:{{ [p.overall.cited_pct, 2]|max }}%"></i><span>{{ p.date[5:] }}</span></div>{% endfor %}</div>{% endif %}
+      <p class="muted tiny" style="margin-top:10px">A sample: the same questions, asked once per check. Answers change from one asking to the next, so watch the trend over several weeks rather than one week's move.</p>
+    {% endif %}
+  </section>
+
+  {# ---------- Google Search Console ---------- #}
+  <section class="card" id="search">
+    <div class="card-head"><div><h2>{{ icon("search", 20) }} Google Search Console</h2>
+      <p>Clicks, impressions and the searches people used. Google includes AI Overviews and AI Mode in these numbers and doesn't split them out.</p></div>
+      {% if m.google.connected %}<span class="right badge good">{{ icon("check", 12) }} Connected</span>{% endif %}</div>
+    {% set g = m.google %}
+    {% if not g.connected %}
+      {% if g.enabled %}<a class="btn" href="/measure/google/connect">{{ icon("link", 16) }} Connect Search Console</a>
+      <p class="muted tiny" style="margin-top:6px">Read-only access. We never change anything in your Search Console.</p>
+      {% else %}<div class="alert info">{{ icon("info", 18) }}<div>Search Console connect isn't switched on for this server yet (the Google sign-in keys aren't set).</div></div>{% endif %}
+    {% else %}
+      {% if g.error %}<div class="alert warn">{{ icon("alert", 18) }}<div>{{ g.error }}</div></div>{% endif %}
+      {% if not g.site %}
+        {% if g.sites %}
+        <form method="post" action="/measure/google/site" class="row" style="gap:10px;align-items:flex-end">
+          <label><span class="small muted">Which property is your site?</span><br><select name="site">{% for s in g.sites %}<option>{{ s }}</option>{% endfor %}</select></label>
+          <button class="btn btn-sm" type="submit">Use this</button></form>
+        {% else %}<p class="small">This Google account can't see any verified property. Add your site in Search Console first, then connect again.</p>{% endif %}
+      {% elif g.latest %}
+        {% set t = g.latest.totals %}
+        <div class="kpis">
+          <div class="kpi"><span>Clicks</span><b>{{ compact(t.clicks) }}</b><span>before: {{ compact(g.latest.previous.clicks) }} {{ delta(g.click_change) }}</span></div>
+          <div class="kpi"><span>Impressions</span><b>{{ compact(t.impressions) }}</b><span>before: {{ compact(g.latest.previous.impressions) }} {{ delta(g.impr_change) }}</span></div>
+          <div class="kpi"><span>Click rate</span><b>{{ t.ctr }}%</b><span>average position {{ t.position }}</span></div>
+        </div>
+        {% if g.latest.queries %}
+        <div class="table-wrap"><table class="cmp"><thead><tr><th>Search</th><th class="r">Clicks</th><th class="r">Impressions</th><th class="r">Position</th></tr></thead>
+          <tbody>{% for q in g.latest.queries %}<tr><td>{{ q.key }}</td><td class="r num">{{ q.clicks }}</td><td class="r num">{{ q.impressions }}</td><td class="r num">{{ q.position }}</td></tr>{% endfor %}</tbody></table></div>
+        {% endif %}
+        {% if g.latest.question_queries %}<p class="small" style="margin:10px 0 0"><b>Question-style searches</b> (worth answering directly on a page, the way AI answers quote): {% for q in g.latest.question_queries[:6] %}"{{ q.key }}"{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+        {% if g.trend|length > 1 %}<p class="small muted" style="margin:12px 0 0">Clicks at each weekly reading (last 28 days each time)</p>{{ bars(g.trend, "clicks") }}{% endif %}
+        <p class="muted tiny" style="margin-top:10px">{{ g.site }} · {{ g.latest.start }} to {{ g.latest.end }} against {{ g.latest.prev_start }} to {{ g.latest.prev_end }} (Google's data runs about 3 days behind).</p>
+        <form method="post" action="/measure/google/disconnect"><button class="btn-link small" type="submit">Disconnect</button></form>
+      {% else %}
+        <p class="small">Connected to {{ g.site }}. Reading your numbers; refresh in a minute.</p>
+      {% endif %}
+    {% endif %}
+  </section>
+
+  {# ---------- Bing ---------- #}
+  <section class="card" id="bing">
+    <div class="card-head"><div><h2>{{ icon("bot", 20) }} Bing and Microsoft Copilot</h2>
+      <p>Bing search numbers, plus how often Copilot and other Microsoft AI answers cite your pages (Bing's AI Performance report).</p></div>
+      {% if m.bing.connected %}<span class="right badge good">{{ icon("check", 12) }} Connected</span>{% endif %}</div>
+    {% set b = m.bing %}
+    {% if not b.connected %}
+      <form method="post" action="/measure/bing/connect" class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <label style="flex:1;min-width:200px"><span class="small muted">Site, as listed in Bing Webmaster Tools</span><input name="site" placeholder="https://www.example.com/" value="{{ ('https://' ~ m.domain ~ '/') if m.domain }}"></label>
+        <label style="flex:1;min-width:200px"><span class="small muted">API key (Bing Webmaster Tools > Settings > API access)</span><input name="api_key" type="password" autocomplete="off"></label>
+        <button class="btn btn-sm" type="submit">Connect</button>
+      </form>
+      <p class="muted tiny" style="margin-top:6px">Not using Bing Webmaster Tools yet? Sign in at bing.com/webmasters and import your site from Google Search Console; it takes a few minutes.</p>
+    {% else %}
+      {% if b.error %}<div class="alert warn">{{ icon("alert", 18) }}<div>{{ b.error }}</div></div>{% endif %}
+      {% if b.latest %}
+        <div class="kpis">
+          <div class="kpi"><span>Bing clicks ({{ b.latest.weeks }} weeks)</span><b>{{ compact(b.latest.totals.clicks) }}</b><span>before: {{ compact(b.latest.previous.clicks) }} {{ delta(b.click_change) }}</span></div>
+          <div class="kpi"><span>Bing impressions</span><b>{{ compact(b.latest.totals.impressions) }}</b><span>before: {{ compact(b.latest.previous.impressions) }}</span></div>
+        </div>
+        {% if b.latest.queries %}<div class="table-wrap"><table class="cmp"><thead><tr><th>Bing search</th><th class="r">Clicks</th><th class="r">Impressions</th></tr></thead>
+          <tbody>{% for q in b.latest.queries[:10] %}<tr><td>{{ q.key }}</td><td class="r num">{{ q.clicks }}</td><td class="r num">{{ q.impressions }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+      {% else %}<p class="small">Connected to {{ b.site }}. Reading your numbers; refresh in a minute.</p>{% endif %}
+      <form method="post" action="/measure/bing/disconnect"><button class="btn-link small" type="submit">Disconnect</button></form>
+    {% endif %}
+
+    <h3 style="margin:18px 0 4px;font-size:15px">Copilot citations</h3>
+    {% if b.ai %}
+      <p class="small"><b>{{ b.ai.total }}</b> citations in Microsoft AI answers, by {{ b.ai.kind }} (uploaded {{ b.ai.taken_at[:10] }}{% if b.ai.filename %}, {{ b.ai.filename }}{% endif %}).</p>
+      <div class="table-wrap"><table class="cmp"><thead><tr><th>{{ b.ai.kind|capitalize }}</th><th class="r">Citations</th></tr></thead>
+        <tbody>{% for r in b.ai.rows[:15] %}<tr><td>{{ r.key }}</td><td class="r num">{{ r.citations }}</td></tr>{% endfor %}</tbody></table></div>
+    {% endif %}
+    <form method="post" action="/measure/bing/upload" enctype="multipart/form-data" class="row" style="gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px">
+      <input type="file" name="file" accept=".csv,text/csv" required>
+      <button class="btn btn-sm btn-ghost" type="submit">Upload AI Performance CSV</button>
+    </form>
+    <p class="muted tiny" style="margin-top:6px">Bing doesn't offer these numbers through its API yet, so download a table from Bing Webmaster Tools > AI Performance (pages or grounding queries) and upload it here.</p>
+  </section>
+</div>
+{% endblock %}

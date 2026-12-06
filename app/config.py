@@ -54,7 +54,7 @@ DATAFORSEO_LOCATION_CODE = int(env("DATAFORSEO_LOCATION_CODE", "2826"))  # 2826 
 # still offers ready-to-paste fixes.
 SHOPIFY_API_KEY = env("SHOPIFY_API_KEY")            # the app's client id
 SHOPIFY_API_SECRET = env("SHOPIFY_API_SECRET")      # the app's client secret
-SHOPIFY_SCOPES = env("SHOPIFY_SCOPES", "read_products,write_products,write_files")
+SHOPIFY_SCOPES = env("SHOPIFY_SCOPES", "read_products,write_products,write_files,read_orders,read_reports")
 SHOPIFY_API_VERSION = env("SHOPIFY_API_VERSION", "2026-10")
 SHOPIFY_EMBED_HANDLE = env("SHOPIFY_EMBED_HANDLE", "seo-schema")  # blocks/<handle>.liquid in the theme app extension
 # Key that encrypts stored Shopify tokens. Defaults to one derived from SECRET_KEY.

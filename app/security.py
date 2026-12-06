@@ -91,6 +91,8 @@ LIMITS = {
     "paste_fix_ip": (int(config.env("RATE_PASTE_FIX_PER_IP_HOUR", "30")), 3600),
     "shopify_connect": (10, 3600),
     "fix_request": (5, 3600),
+    "measure_refresh": (6, 3600),
+    "measure_connect": (10, 3600),
     "action_user": (int(config.env("RATE_ACTIONS_PER_USER_MINUTE", "30")), 60),
     "seo_audit_ip": (int(config.env("RATE_SEO_AUDIT_PER_IP_HOUR", "60")), 3600),
     "seo_html_ip": (int(config.env("RATE_SEO_HTML_PER_IP_HOUR", "600")), 3600),

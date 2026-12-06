@@ -160,6 +160,17 @@ def weekly_refresh() -> None:
             n += 1
     log.info("Results re-check queued for %d sites", n)
     log.info("AI-answer checks queued for %d users", queue_ai_checks())
+    log.info("AI-search measurement queued for %d users", queue_measurements())
+
+
+def queue_measurements() -> int:
+    """Weekly snapshot of AI-referred visits and sales, Search Console and Bing for everyone who connected one."""
+    from app.fixes import store as fix_store
+    from app.measure import store as measure_store
+
+    ids = set(measure_store.users_with_connections())
+    ids |= {u["id"] for u in db.all_users() if fix_store.connection_for(u["id"])}
+    return sum(1 for uid in ids if tasks.enqueue("measure_refresh", {"user_id": uid}, dedupe_key=f"measure:{uid}"))
 
 
 def queue_ai_checks() -> int:
@@ -185,6 +196,9 @@ def maintenance() -> None:
     """Nightly housekeeping: database backup, old job records, stuck jobs."""
     backup.run()
     tasks.prune(days=30)
+    from app.measure import store as measure_store
+
+    measure_store.prune()
     tasks.requeue_stale()
 
 
@@ -208,6 +222,15 @@ def _job_ai_watch(payload: dict) -> None:
     user = db.get_user(int(payload["user_id"]))
     if user is not None:
         ai_watch.run(user)
+
+
+@tasks.handler("measure_refresh")
+def _job_measure_refresh(payload: dict) -> None:
+    from app.measure import service
+
+    user = db.get_user(int(payload["user_id"]))
+    if user is not None:
+        service.refresh_all(user)
 
 
 @tasks.handler("site_recheck")

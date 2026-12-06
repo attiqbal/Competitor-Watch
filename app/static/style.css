@@ -82,7 +82,7 @@ main{min-height:60vh}
 .btn-link.danger{color:var(--bad)}
 .btn[disabled],.btn.loading{opacity:.7;pointer-events:none}
 .btn.loading::after{content:"";width:14px;height:14px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
-input[type=text],input[type=email],input[type=url],input:not([type]),textarea,select{font:inherit;font-size:15px;color:var(--ink);padding:12px 14px;border:1px solid var(--line-2);border-radius:10px;width:100%;background:#fff;transition:border-color .15s,box-shadow .15s}
+input[type=text],input[type=email],input[type=url],input[type=password],input:not([type]),textarea,select{font:inherit;font-size:15px;color:var(--ink);padding:12px 14px;border:1px solid var(--line-2);border-radius:10px;width:100%;background:#fff;transition:border-color .15s,box-shadow .15s}
 input:focus,textarea:focus,select:focus{outline:0;border-color:var(--brand);box-shadow:0 0 0 4px rgba(53,80,255,.14)}
 textarea{resize:vertical;min-height:84px}
 label.field{display:block;font-weight:600;font-size:14px;color:var(--ink-2)}
