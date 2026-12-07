@@ -245,6 +245,36 @@ def _m6_fixes(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m7_measurement(conn: sqlite3.Connection) -> None:
+    """AI-search measurement (app/measure/): Search Console / Bing connections and saved snapshots."""
+    _script(
+        conn,
+        """
+        CREATE TABLE IF NOT EXISTS measure_connections (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            provider TEXT NOT NULL,                  -- google | bing
+            site TEXT,                               -- sc-domain:example.com, https://example.com/
+            secret TEXT,                             -- encrypted: Google refresh token or Bing API key
+            access_token TEXT,                       -- encrypted, Google only (about an hour)
+            access_expires_at TEXT,
+            sites TEXT NOT NULL DEFAULT '[]',        -- JSON: properties the account can read
+            connected_at TEXT NOT NULL,
+            last_error TEXT,
+            UNIQUE (user_id, provider)
+        );
+        CREATE TABLE IF NOT EXISTS measure_snapshots (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,                      -- shopify_ai | gsc | bing_queries | bing_ai
+            taken_at TEXT NOT NULL,
+            data TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_measure_snapshots ON measure_snapshots (user_id, kind, taken_at);
+        """,
+    )
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _m1_accounts_and_billing,
     _m2_jobs,
@@ -252,6 +282,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _m4_results_tracking,
     _m5_crawl_signatures,
     _m6_fixes,
+    _m7_measurement,
 ]
 
 

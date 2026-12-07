@@ -8,7 +8,7 @@ embedded = false
 
 [access_scopes]
 # Products, collections and media alt text. No orders, customers, prices or themes.
-scopes = "read_products,write_products,write_files"
+scopes = "read_products,write_products,write_files,read_orders,read_reports"
 
 [auth]
 redirect_urls = ["https://REPLACE_WITH_APP_DOMAIN/shopify/callback"]

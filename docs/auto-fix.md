@@ -40,7 +40,8 @@ Nothing below has been done yet; the code is tested against a fake Shopify, not 
    ("Competitor Watch SEO Fixes"). Note its **Client ID** and **Client secret**.
 2. **Configure it** with `shopify-app/shopify.app.toml`: replace `REPLACE_WITH_CLIENT_ID` and
    `REPLACE_WITH_APP_DOMAIN` (your `APP_URL` host), then from `shopify-app/` run
-   `shopify app deploy` (Shopify CLI). This sets the scopes (`read_products,write_products,write_files`),
+   `shopify app deploy` (Shopify CLI). This sets the scopes (`read_products,write_products,write_files,read_orders,read_reports`; the last two are
+   read-only and feed the AI-search results page, see docs/measurement.md),
    the redirect URL (`/shopify/callback`), the webhooks, and uploads the theme app extension.
 3. **Set the server's environment** (Render > Environment):
    - `SHOPIFY_API_KEY` = Client ID, `SHOPIFY_API_SECRET` = Client secret
