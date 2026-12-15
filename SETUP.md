@@ -69,7 +69,7 @@ Each price has an id starting `price_...`. Copy them into Render:
 - Copy the signing secret (`whsec_...`) into `STRIPE_WEBHOOK_SECRET`.
 
 **3d. Customer portal.** **Settings > Billing > Customer portal**: turn on "Customers can switch plans"
-and add the three products, turn on cancellations, and save. This is the "Manage billing" page.
+and add the three products, turn on cancellations with "At the end of the billing period" (the terms page promises this), and save. This is the "Manage billing" page.
 
 **3e. Failed payments.** **Settings > Billing > Subscriptions and emails**: turn on Smart Retries and
 the "failed payment" customer emails. A customer whose card fails keeps their plan while Stripe retries;
@@ -166,7 +166,8 @@ logs for that id to see exactly what happened.
 - [ ] `ADMIN_EMAILS` set; `/admin` opens for you.
 - [ ] `SENTRY_DSN` set (recommended).
 - [ ] Remove `DATAFORSEO_MODE` (or set it to `live`) and check `DATAFORSEO_DAILY_BUDGET_USD`.
-- [ ] Privacy policy and terms pages linked from the site (needed for Stripe and the Chrome Web Store).
+- [ ] `COMPANY_NAME`, `COMPANY_ADDRESS` and `SUPPORT_EMAIL` set, so `/privacy`, `/terms` and `/contact` show who runs the service.
+- [ ] `/admin` > Launch checklist shows no red crosses. Then work through [LAUNCH.md](LAUNCH.md).
 
 ## How it runs (and why it's this simple)
 

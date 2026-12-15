@@ -121,6 +121,7 @@ def build_digest(user) -> tuple[str, str, list[int]] | None:
         results=results,
         app_name=config.APP_NAME,
         app_url=config.APP_URL,
+        unsubscribe_url=_unsubscribe_url(user),
         labels=CATEGORY_LABELS,
         date=datetime.now(timezone.utc).strftime("%-d %B %Y"),
         **content,
@@ -128,12 +129,21 @@ def build_digest(user) -> tuple[str, str, list[int]] | None:
     return subject, html, [ch["id"] for ch in changes]
 
 
+def _unsubscribe_url(user) -> str:
+    from app import legal
+
+    return legal.unsubscribe_url(user["id"])
+
+
 def send_digest(user) -> int | None:
     built = build_digest(user)
     if built is None:
         return None
     subject, html, ids = built
-    emailed = bool(user["digest_enabled"]) and emailer.send(user["email"], subject, html)
+    from app import legal
+
+    emailed = bool(user["digest_enabled"]) and emailer.send(
+        user["email"], subject, html, headers=legal.unsubscribe_headers(user["id"]))
     return db.save_digest(user["id"], subject, html, ids, emailed)
 
 
@@ -199,6 +209,7 @@ def maintenance() -> None:
     from app.measure import store as measure_store
 
     measure_store.prune()
+    db.prune_anonymous_reports(config.ANON_REPORT_DAYS)
     tasks.requeue_stale()
 
 

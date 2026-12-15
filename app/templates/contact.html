@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Contact – {{ app_name }}{% endblock %}
+{% block description %}How to reach the people behind {{ app_name }}: support, billing, privacy requests and crawler questions.{% endblock %}
+{% block content %}
+<div class="wrap"><article class="legal">
+  <h1>Contact us</h1>
+  {% if op.email %}
+  <p class="lead">Email <a href="mailto:{{ op.email }}">{{ op.email }}</a>. A person reads every message, and we reply within one working day.</p>
+  {% else %}
+  <p class="lead">Our support address is being set up. If you're signed in, you can reach us through the "done for you" form on the Fixes page in the meantime.</p>
+  {% endif %}
+  <h2>Good to include</h2>
+  <ul>
+    <li>The email address you sign in with.</li>
+    <li>For a report, its link (it starts with <code>/r/</code>).</li>
+    <li>For an error page, the "Reference" code it showed.</li>
+  </ul>
+  <h2>Common questions</h2>
+  <ul>
+    <li><b>Cancel or change plan:</b> Account &gt; Manage billing. No need to email us.</li>
+    <li><b>Download or delete your data:</b> Account &gt; Your data. Deleting your account also cancels your subscription.</li>
+    <li><b>Stop the weekly email:</b> use the unsubscribe link at the bottom of it, or Account settings.</li>
+    <li><b>Our crawler visited your site:</b> see <a href="/bot">how our crawler behaves and how to opt out</a>.</li>
+  </ul>
+  <h2>Who we are</h2>
+  <p>{{ app_name }} is run by {% include "partials/operator.html" %}</p>
+</article></div>
+{% endblock %}

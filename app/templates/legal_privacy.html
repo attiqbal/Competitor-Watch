@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Privacy policy – {{ app_name }}{% endblock %}
+{% block description %}What {{ app_name }} collects, why, who it is shared with, how long it is kept, and your rights under UK GDPR.{% endblock %}
+{% block content %}
+<div class="wrap"><article class="legal">
+  <h1>Privacy policy</h1>
+  <p class="muted">Last updated {{ updated }}</p>
+
+  <h2>Who we are</h2>
+  <p>{{ app_name }} is run by {% include "partials/operator.html" %}
+    We are the data controller for the personal data described here.
+    {% if op.email %}Questions or requests: <a href="mailto:{{ op.email }}">{{ op.email }}</a>.{% else %}See our <a href="/contact">contact page</a>.{% endif %}</p>
+
+  <h2>The short version</h2>
+  <ul>
+    <li>We hold your email address, the websites you ask us to check, and the reports we make for you.</li>
+    <li>We don't sell data, show ads, or use tracking or advertising cookies.</li>
+    <li>You can download everything we hold and delete your account at any time from the Account page.</li>
+  </ul>
+
+  <h2>What we collect and why</h2>
+  <table>
+    <thead><tr><th>What</th><th>Why</th><th>Lawful basis</th></tr></thead>
+    <tbody>
+      <tr><td>Your email address</td><td>Sign-in links, your weekly digest, billing and service messages.</td><td>Contract</td></tr>
+      <tr><td>Your website, the competitors you watch, tracked searches and the reports and digests we make</td><td>This is the service.</td><td>Contract</td></tr>
+      <tr><td>Billing details (plan, Stripe customer and subscription ids)</td><td>To charge for paid plans. Card details go straight to Stripe; we never see or store them.</td><td>Contract, legal obligation (tax records)</td></tr>
+      <tr><td>Connections you choose to make: Shopify, Google Search Console, Bing Webmaster Tools, Shopify crawler signatures</td><td>To read your store and search data and, if you approve each one, apply fixes. Access keys are stored encrypted.</td><td>Contract</td></tr>
+      <tr><td>Notes you type (store facts, "done for you" requests)</td><td>To write fixes and answer your request.</td><td>Contract</td></tr>
+      <tr><td>IP address and request details in server logs</td><td>Security, rate limits and fixing faults.</td><td>Legitimate interests</td></tr>
+    </tbody>
+  </table>
+  <p>Reports made without signing in are kept for {{ anon_days }} days so you can share the link, then deleted.</p>
+  <p>We read competitors' and your own <b>public</b> web pages as described on <a href="/bot">our crawler page</a>. We don't collect personal data about your customers. If you connect Shopify, we read each order's total and where the visit came from, never your customers' names or contact details, and we store only the totals.</p>
+
+  <h2>Who we share it with</h2>
+  <p>Only with the services that run {{ app_name }}, each under a data processing agreement, and only what they need:</p>
+  <table>
+    <thead><tr><th>Service</th><th>What for</th><th>What they get</th></tr></thead>
+    <tbody>
+      <tr><td>Render (servers in Frankfurt, EU)</td><td>Hosting and the database</td><td>Everything above, stored on our server</td></tr>
+      <tr><td>Resend (US)</td><td>Sending emails</td><td>Your email address and the email's content</td></tr>
+      <tr><td>Stripe (US/Ireland)</td><td>Payments and invoices</td><td>Your email address and payment details you give them</td></tr>
+      <tr><td>DataForSEO</td><td>Search rankings and competitor data</td><td>Website addresses and search phrases, not your email</td></tr>
+      <tr><td>Anthropic (US)</td><td>Writing advice and digest explanations</td><td>Facts about the websites in your report, not your email</td></tr>
+      <tr><td>Google (US)</td><td>Page speed tests, and Search Console if you connect it</td><td>Website addresses; your Search Console data stays in your Google account</td></tr>
+      <tr><td>Sentry (US), if enabled</td><td>Error alerts</td><td>Technical details of errors, without personal data by default</td></tr>
+    </tbody>
+  </table>
+  <p>Where data goes outside the UK, it is covered by the UK's adequacy regulations or the UK International Data Transfer Addendum to the EU standard contractual clauses. We'd disclose data to authorities only if the law requires it.</p>
+
+  <h2>How long we keep it</h2>
+  <ul>
+    <li>Account data: until you delete your account. Deleting removes your account, competitors, reports, digests, connections and requests straight away.</li>
+    <li>Database backups: copies roll off after {{ backup_keep }} nights, so deleted data leaves the backups within that time.</li>
+    <li>Billing records: Stripe keeps invoices for as long as tax law requires (in the UK, six years).</li>
+    <li>Background job records: 30 days. Server logs: kept briefly by our host for fault-finding.</li>
+  </ul>
+
+  <h2>Cookies</h2>
+  <p>We use one cookie, <code>cw_session</code>, which keeps you signed in and protects forms. It is strictly necessary, so it doesn't need consent. We use no analytics, advertising or third-party cookies. Stripe sets its own cookies on its checkout pages.</p>
+
+  <h2>Your rights</h2>
+  <p>Under UK GDPR you can ask to see, correct, delete, or receive a copy of your data, and object to or restrict how we use it. The Account page lets you download all your data (as JSON) and delete your account yourself. For anything else, email us and we'll reply within one month.</p>
+  <p>If you're unhappy with how we handle your data, please tell us first. You can also complain to the Information Commissioner's Office at <a href="https://ico.org.uk/make-a-complaint/" rel="noopener">ico.org.uk</a>.</p>
+
+  <h2>The Chrome extension</h2>
+  <p>The extension checks pages inside your browser and sends nothing to us. It has <a href="/privacy/extension">its own privacy policy</a>.</p>
+
+  <h2>Changes</h2>
+  <p>If we change this policy in a way that matters, we'll email account holders before it takes effect. The date at the top shows the latest version.</p>
+</article></div>
+{% endblock %}

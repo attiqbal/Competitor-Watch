@@ -23,6 +23,14 @@ services:
         sync: false          # e.g. Competitor Watch <hello@yourdomain.co.uk>
       - key: ADMIN_EMAILS
         sync: false          # your email, to see /admin
+      - key: COMPANY_NAME
+        sync: false          # shown on /privacy, /terms and /contact
+      - key: COMPANY_ADDRESS
+        sync: false          # postal address (UK law requires one on the site)
+      - key: COMPANY_NUMBER
+        sync: false          # optional: Companies House number
+      - key: SUPPORT_EMAIL
+        sync: false          # where customers write to you
       - key: ENVIRONMENT
         value: production
       - key: LOG_FORMAT

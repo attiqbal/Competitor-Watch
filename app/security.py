@@ -25,7 +25,7 @@ from app import config, observability
 log = logging.getLogger("app.access")
 
 CSRF_EXEMPT_PREFIXES = tuple(
-    p.strip() for p in config.env("CSRF_EXEMPT_PREFIXES", "/billing/webhook,/api/,/shopify/webhooks").split(",") if p.strip()
+    p.strip() for p in config.env("CSRF_EXEMPT_PREFIXES", "/billing/webhook,/api/,/shopify/webhooks,/unsubscribe/").split(",") if p.strip()
 )
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 

@@ -11,11 +11,13 @@ from pathlib import Path
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import account, admin, ai_answers, billing, config, crawl_access, crawler, db, demo, emailer, fetch, jobs, observability, plans, progress, report_view, security, seo, tasks
+from app import account, admin, ai_answers, billing, legal, config, crawl_access, crawler, db, demo, emailer, fetch, jobs, observability, plans, progress, report_view, security, seo, tasks
 from app.intel import ai_watch
 from app.seo import api as seo_api
 from app.fixes import routes as fixes_routes
@@ -35,6 +37,7 @@ MAX_REPORTS_PER_HOUR = int(config.env("MAX_REPORTS_PER_HOUR", "30"))
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     config.check_production_settings()
+    legal.warn_if_not_ready()
     db.init()
     if config.ENABLE_WORKERS:
         tasks.start_workers()
@@ -55,7 +58,18 @@ app.add_middleware(
     max_age=60 * 60 * 24 * 30,
 )
 security.install(app)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def not_found_page(request: Request, exc: StarletteHTTPException):
+    """A friendly page for 404s in the browser; everything else keeps FastAPI's handling."""
+    wants_html = "text/html" in request.headers.get("accept", "") and not request.url.path.startswith("/api/")
+    if exc.status_code == 404 and wants_html:
+        return message(request, "Page not found", "That page doesn't exist, or the link has expired.",
+                       link="/", link_text="Go to the home page", status_code=404)
+    return await http_exception_handler(request, exc)
 app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
+app.include_router(legal.router)
 app.include_router(billing.router)
 app.include_router(account.router)
 app.include_router(crawl_access.router)

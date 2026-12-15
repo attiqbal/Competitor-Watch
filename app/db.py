@@ -363,3 +363,12 @@ def recent_report_count(minutes: int = 60) -> int:
     with session() as conn:
         cutoff = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(timespec="seconds")
         return conn.execute("SELECT COUNT(*) FROM reports WHERE created_at >= ?", (cutoff,)).fetchone()[0]
+
+
+def prune_anonymous_reports(days: int) -> int:
+    """Delete reports made without signing in once they are `days` old (privacy policy promise)."""
+    if days <= 0:
+        return 0
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    with session() as conn:
+        return conn.execute("DELETE FROM reports WHERE user_id IS NULL AND created_at < ?", (cutoff,)).rowcount

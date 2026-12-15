@@ -16,13 +16,18 @@ from datetime import datetime
 from app import config, db, plans, report_view
 
 HERE = Path(__file__).parent
+# Pages search engines may index (also listed in sitemap.xml). Every other page gets noindex.
+PUBLIC_PAGES = ["/", "/sample", "/pricing", "/extension", "/bot", "/privacy", "/terms", "/contact"]
 templates = Jinja2Templates(directory=str(HERE / "templates"))
 templates.env.globals.update(
     app_name=config.APP_NAME,
     compact=report_view.fmt_compact,
     money=report_view.fmt_money,
     ordinal=lambda n: "th" if 10 <= (n or 0) % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get((n or 0) % 10, "th"),
-    asset_v="6",
+    asset_v="7",
+    app_url=config.APP_URL,
+    company_name=config.COMPANY_NAME,
+    public_pages=PUBLIC_PAGES,
     year=datetime.now().year,
 )
 

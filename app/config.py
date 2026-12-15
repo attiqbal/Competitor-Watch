@@ -83,6 +83,16 @@ ENABLE_WORKERS = env("ENABLE_WORKERS", "1") == "1"   # background job threads
 # Production = served over https. Turns on secure cookies, HSTS, and the checks below.
 IS_PRODUCTION = APP_URL.startswith("https") or env("ENVIRONMENT") == "production"
 
+# Who runs the service. Shown on the privacy, terms and contact pages. UK law (the E-Commerce
+# Regulations 2002) requires a trading name, a postal address and an email address on the site.
+COMPANY_NAME = env("COMPANY_NAME")              # e.g. "Example Ltd" or your own name if a sole trader
+COMPANY_ADDRESS = env("COMPANY_ADDRESS")        # postal address, one line
+COMPANY_NUMBER = env("COMPANY_NUMBER")          # Companies House number, if a limited company
+VAT_NUMBER = env("VAT_NUMBER")                  # if VAT-registered
+SUPPORT_EMAIL = env("SUPPORT_EMAIL")            # where customers write to you
+# Anonymous reports (made without signing in) are deleted after this many days.
+ANON_REPORT_DAYS = int(env("ANON_REPORT_DAYS", "90"))
+
 # Admin: comma-separated emails allowed to see /admin
 ADMIN_EMAILS = {e.strip().lower() for e in env("ADMIN_EMAILS").split(",") if e.strip()}
 

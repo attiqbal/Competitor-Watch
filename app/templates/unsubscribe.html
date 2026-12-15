@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Unsubscribe – {{ app_name }}{% endblock %}
+{% block content %}
+<div class="wrap">
+  <section class="card auth-card">
+    <div class="icon">{{ icon("info", 26) }}</div>
+    <h1 style="font-size:26px">Stop the weekly email?</h1>
+    {% if enabled %}
+    <p class="muted">We'll stop emailing the competitor digest to {{ email }}. It will still appear on your dashboard.</p>
+    <form method="post" action="/unsubscribe/{{ token }}"><button class="btn btn-lg" style="width:100%;margin-top:8px">Unsubscribe</button></form>
+    {% else %}
+    <p class="muted">{{ email }} is already unsubscribed from the digest email.</p>
+    <a class="btn btn-lg" style="width:100%;margin-top:8px" href="/account">Account settings</a>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -612,3 +612,12 @@ button.danger:not(.btn-link){background:var(--bad);color:#fff;border-color:trans
 .timeline li.ev-up::before{background:var(--good)}
 .timeline li.ev-down::before{background:var(--bad)}
 .timeline .when{display:inline-block;min-width:54px;color:var(--ink-3);font-size:12.5px}
+
+/* Legal and contact pages */
+.legal{max-width:760px;margin:0 auto;padding:48px 0 64px;line-height:1.65}
+.legal h1{font-size:clamp(28px,4vw,38px);letter-spacing:-.02em;margin-bottom:4px}
+.legal h2{font-size:20px;margin:32px 0 8px}
+.legal ul{padding-left:20px}
+.legal li{margin:4px 0}
+.legal table{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0}
+.legal th,.legal td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line,#e5e7eb)}
