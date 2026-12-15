@@ -6,6 +6,13 @@
   <title>{% block title %}{{ app_name }}: see how you stack up against your competitors{% endblock %}</title>
   <meta name="description" content="{% block description %}Enter your website. {{ app_name }} finds your real competitors, compares you side by side, and tells you in plain English what to fix and how to win their customers.{% endblock %}">
   <meta name="theme-color" content="#3550ff">
+  {% if request %}<link rel="canonical" href="{{ app_url }}{{ request.url.path }}">{% endif %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ app_name }}">
+  <meta property="og:title" content="{{ self.title() }}">
+  <meta property="og:description" content="{{ self.description() }}">
+  {% if request %}<meta property="og:url" content="{{ app_url }}{{ request.url.path }}">{% endif %}
+  {% if request and request.url.path not in public_pages %}<meta name="robots" content="noindex">{% endif %}
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233550ff'/%3E%3Cpath d='M6 22l6-6 5 5 9-11' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
   {% block head %}{% endblock %}
@@ -50,9 +57,9 @@
         </div>
         <div><h4>Product</h4><a href="/#start">Free report</a><a href="/sample">Sample report</a><a href="/pricing">Pricing</a><a href="/#extension">Chrome extension</a></div>
         <div><h4>Account</h4>{% if user %}<a href="/dashboard">Dashboard</a><a href="/account">Account</a><a href="/logout">Sign out</a>{% else %}<a href="/login">Sign in</a><a href="/pricing">Start free trial</a>{% endif %}</div>
-        <div><h4>About</h4><a href="/bot">Our crawler</a><a href="/#faq">FAQ</a></div>
+        <div><h4>About</h4><a href="/bot">Our crawler</a><a href="/#faq">FAQ</a><a href="/contact">Contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
       </div>
-      <p class="fine">Search figures are estimates from third-party data (DataForSEO). Store data is read from each site's public pages. © {{ year }} {{ app_name }}.</p>
+      <p class="fine">Search figures are estimates from third-party data (DataForSEO). Store data is read from each site's public pages. © {{ year }} {{ company_name or app_name }}.</p>
     </div>
   </footer>
   {% endblock %}

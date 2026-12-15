@@ -110,9 +110,16 @@ With a login, the default is live, and `DATAFORSEO_DAILY_BUDGET_USD` (default $5
 Rough cost of one full analysis with live data: about $0.40 (Labs calls for you and up to 3 competitors, backlinks for every site (about $0.17 of it),
 3 Google searches with AI Overviews, 3 ChatGPT and 3 Gemini answers). Repeat analyses within a week reuse cached data.
 
-## Known limits of this first version
+## Public pages and launch
 
-- Shopify has started rate-limiting unregistered bots. If a store blocks us, the dashboard shows the error.
-  Next step: a paid fetch fallback (ScrapingBee/Firecrawl) for blocked stores.
-- One store per account, up to 5 competitors, 30 products tracked per competitor (all products are still checked for new/removed).
-- No billing yet (Stripe comes after the beta).
+`/privacy`, `/terms` and `/contact` read the operator's details from `COMPANY_NAME`, `COMPANY_ADDRESS` and `SUPPORT_EMAIL`.
+`/robots.txt` and `/sitemap.xml` list the public pages; every other page carries `noindex`. Digest emails have a one-click
+unsubscribe (`/unsubscribe/<signed token>`, RFC 8058). `/admin` shows a launch checklist of missing settings.
+See [LAUNCH.md](LAUNCH.md) for the steps to go public and what has and hasn't been tested on live services.
+
+## Known limits
+
+- Some Shopify stores refuse unregistered crawlers. The app slows down, accepts the store owner's crawler signature,
+  and falls back to DataForSEO's crawler (see SETUP.md, step 5a). If a store still blocks us, the report says so.
+- One store per account, competitors per plan (`app/plans.py`), 30 products tracked per competitor
+  (all products are still checked for new/removed).

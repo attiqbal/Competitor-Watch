@@ -7,6 +7,22 @@
     plans: {% for k, n in by_plan.items() %}{{ k }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %} · about £{{ mrr }}/month</p>
 </section>
 
+{% set missing = readiness | selectattr("required") | rejectattr("ok") | list %}
+<section class="card" id="launch">
+  <h2>Launch checklist</h2>
+  <p class="muted">{% if missing %}{{ missing|length }} required item{{ "s" if missing|length != 1 }} still to do before taking public sign-ups.{% else %}Every required setting is in place.{% endif %}
+    This only checks that settings are filled in. Test each one by hand as described in LAUNCH.md.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th></th><th>Item</th><th>Needed?</th><th>How to fix</th></tr></thead>
+    <tbody>
+    {% for i in readiness %}
+      <tr><td>{{ "✅" if i.ok else ("❌" if i.required else "⚪") }}</td><td>{{ i.name }}</td><td>{{ "Required" if i.required else "Optional" }}</td>
+        <td>{% if not i.ok %}{{ i.fix }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
 <section class="card">
   <h2>Background jobs</h2>
   <p>{% for k, n in job_stats.items() %}<a href="/admin?jobs={{ k }}">{{ k }}: {{ n }}</a>{% if not loop.last %} · {% endif %}{% else %}No jobs yet.{% endfor %}

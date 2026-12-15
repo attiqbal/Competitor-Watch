@@ -72,6 +72,6 @@
   {% if quiet %}<p style="color:#6b7280;font-size:14px">No changes this week from: {{ quiet|join(", ") }}.</p>{% endif %}
 
   <p style="margin-top:24px"><a href="{{ app_url }}/dashboard" style="background:#2563eb;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Open your dashboard</a></p>
-  <p style="color:#9ca3af;font-size:12px;margin-top:24px">You get this because you watch competitors on {{ app_name }}. Turn it off in your dashboard settings.</p>
+  <p style="color:#9ca3af;font-size:12px;margin-top:24px">You get this because you watch competitors on {{ app_name }}. {% if unsubscribe_url %}<a href="{{ unsubscribe_url }}" style="color:#9ca3af">Unsubscribe</a> in one click, or change it in your account settings.{% else %}Turn it off in your account settings.{% endif %}</p>
 </div>
 </body></html>

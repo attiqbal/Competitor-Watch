@@ -1,0 +1,3 @@
+{# Who runs the service, from COMPANY_* and SUPPORT_EMAIL settings. #}
+{% if op.name %}<b>{{ op.name }}</b>{% if op.number %}, registered in England and Wales, company number {{ op.number }}{% endif %}{% if op.address %}, {{ op.address }}{% endif %}{% if op.vat %}. VAT number {{ op.vat }}{% endif %}.
+{% else %}the business that runs {{ app_name }} (full details coming soon).{% endif %}

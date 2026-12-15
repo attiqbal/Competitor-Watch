@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Terms of service – {{ app_name }}{% endblock %}
+{% block description %}The terms for using {{ app_name }}: plans, trials, cancelling, fair use and what our figures can and can't promise.{% endblock %}
+{% block content %}
+<div class="wrap"><article class="legal">
+  <h1>Terms of service</h1>
+  <p class="muted">Last updated {{ updated }}</p>
+
+  <h2>1. Who you're dealing with</h2>
+  <p>{{ app_name }} is provided by {% include "partials/operator.html" %}
+    By making a report or creating an account you agree to these terms. {{ app_name }} is a tool for businesses:
+    if you sign up, you confirm you're using it for your business, not as a consumer.</p>
+
+  <h2>2. The service</h2>
+  <p>{{ app_name }} reads public web pages and third-party search data to compare your website with competitors, suggests improvements,
+    and, on paid plans, checks competitors on a schedule and emails you a digest. Features and limits for each plan are on the
+    <a href="/pricing">pricing page</a>. We may improve or change features; if we take away something central to a paid plan,
+    we'll tell you first and you can cancel.</p>
+
+  <h2>3. Figures and advice are estimates</h2>
+  <p>Traffic, rankings and keyword figures come from third-party data (DataForSEO) and are estimates. AI assistants' answers change from day to day.
+    Advice, including AI-written advice, is a suggestion for you to check, not a guarantee of results. Nothing in {{ app_name }} promises a ranking,
+    traffic or sales.</p>
+
+  <h2>4. Plans, trials and payment</h2>
+  <ul>
+    <li>Paid plans are billed monthly or yearly in advance through Stripe. Prices include VAT where it applies.</li>
+    <li>The free trial needs a card. Unless you cancel before it ends, the plan starts and you're charged. One trial per account.</li>
+    <li>You can cancel any time from Account &gt; Manage billing. Your plan runs to the end of the period you've paid for, then moves to Free.</li>
+    <li>We don't refund part-used periods, except where the law requires it or we've made a mistake.</li>
+    <li>If a payment fails, Stripe retries it. If every retry fails, the account moves to Free.</li>
+    <li>We'll give at least 30 days' notice by email before changing the price of your plan.</li>
+  </ul>
+
+  <h2>5. Fair use</h2>
+  <p>You agree not to:</p>
+  <ul>
+    <li>connect a store, Search Console property or account you don't own or aren't authorised to manage;</li>
+    <li>use {{ app_name }} to overload, attack or get around the access controls of any website;</li>
+    <li>resell or bulk-download our data, or automate the service beyond the normal use of your plan;</li>
+    <li>break the law, or anyone else's rights, with what you do with our reports.</li>
+  </ul>
+  <p>Reports and checks cost us money per run, so plans have limits. We may pause an account that is clearly misusing the service, and will tell you why.</p>
+
+  <h2>6. Changes to your store</h2>
+  <p>On plans with one-click fixes, we change your Shopify store only when you approve each change, and you can undo it from the Fixes page.
+    You're responsible for checking a fix before you approve it.</p>
+
+  <h2>7. Your content and data</h2>
+  <p>You own your data. You give us permission to process it only to run the service, as described in our <a href="/privacy">privacy policy</a>.
+    You can download it or delete your account at any time.</p>
+
+  <h2>8. Availability</h2>
+  <p>We aim to keep {{ app_name }} running all the time but can't promise it will never be down or error-free. Scheduled checks may be late or skipped if a website blocks us or a data provider is down.</p>
+
+  <h2>9. Liability</h2>
+  <p>Nothing in these terms limits liability for death or personal injury caused by negligence, for fraud, or anything else that can't be limited by law.
+    Otherwise, we aren't liable for lost profits, sales, revenue or data, or for indirect losses, and our total liability to you in any 12 months
+    is limited to what you paid us in those 12 months.</p>
+
+  <h2>10. Ending</h2>
+  <p>You can stop using {{ app_name }} and delete your account at any time. We can end the service for you with 30 days' notice, or straight away
+    if you seriously break these terms. If we end a paid plan without your fault, we'll refund the unused part.</p>
+
+  <h2>11. Changes to these terms</h2>
+  <p>If we change these terms in a way that matters, we'll email account holders at least 14 days before. Using the service after that means you accept them.</p>
+
+  <h2>12. Law</h2>
+  <p>These terms are governed by the law of England and Wales, and its courts have jurisdiction.</p>
+
+  <p class="muted">Questions? See our <a href="/contact">contact page</a>.</p>
+</article></div>
+{% endblock %}
